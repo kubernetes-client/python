@@ -266,6 +266,9 @@ Kubernetes API Version: v1.38.0
 - Updated the batch API group to improve OpenAPI schema correctness for fields being optional or required. ([kubernetes/kubernetes#140010](https://github.com/kubernetes/kubernetes/pull/140010), [@krishhna24](https://github.com/krishhna24)) [SIG Apps]
 - `resource.Quantity` gains `AsScaledInt64` and `AsMilliInt64`, which report int64 overflow with a boolean. `Value`, `MilliValue` and `ScaledValue` now saturate to `math.MinInt64` or `math.MaxInt64` on overflow instead of returning a wrapped value. A kubelet CPU reservation no longer wraps to a negative value when the configured quantity exceeds that range. ([kubernetes/kubernetes#141305](https://github.com/kubernetes/kubernetes/pull/141305), [@thc1006](https://github.com/thc1006)) [SIG API Machinery and Node]
 
+# v37.0.2
+
+Kubernetes API Version: v1.37.2
 
 # v37.0.1
 
