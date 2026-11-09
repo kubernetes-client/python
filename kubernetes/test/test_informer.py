@@ -18,6 +18,7 @@ import json
 import threading
 import time
 import unittest
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from kubernetes.informer.cache import ObjectCache, _meta_namespace_key
@@ -561,10 +562,10 @@ class TestSharedInformerWatchLoop(unittest.TestCase):
     def test_resync_period_triggers_full_list(self):
         """A full List call must be made to the API server on every resync_period.
 
-        With the new implementation the watch stream is given a server-side
-        timeout equal to resync_period (via timeout_seconds).  When the stream
-        exits, the elapsed-time check fires the resync even if no events
-        arrived – this is exactly the scenario this test exercises.
+        The watch stream is given a server-side timeout equal to the time left
+        until the next resync (via timeout_seconds).  When the stream exits,
+        the deadline check fires the resync even if no events arrived – this
+        is exactly the scenario this test exercises.
         """
         pod = _make_pod("default", "resync-pod")
 
@@ -607,6 +608,133 @@ class TestSharedInformerWatchLoop(unittest.TestCase):
 
         # list_func called once for the initial list + once for the resync = 2
         self.assertEqual(list_func.call_count, 2)
+
+    def _run_resync_on_fake_clock(self, resync_period, run_for,
+                                  watch_seconds=None, watch_error_at=(),
+                                  list_error_at=(), restart=None):
+        """Run the informer on a fake clock; return lists, timeouts and waits.
+
+        The informer stops at the first watch it opens once the fake time is
+        *run_for* or later, so a resync due at that point still runs.  Each
+        watch lasts *watch_seconds* (default: the requested
+        timeout_seconds, as the server honours it) and then ends cleanly, or
+        raises a 500 if its 1-based number is in *watch_error_at*.  List calls
+        whose number is in *list_error_at* raise a 500.  Backoff waits advance
+        the clock without sleeping.  With *restart* = (at, run_for), the
+        stopped informer is started again at fake time *at* and runs until the
+        new *run_for*.
+        """
+        from kubernetes.client.exceptions import ApiException
+
+        now = [0.0]
+        stop_at = [run_for]
+        list_times, timeouts = [], []
+
+        def list_func(**kw):
+            list_times.append(now[0])
+            if len(list_times) in list_error_at:
+                raise ApiException(status=500)
+            return MagicMock(
+                items=[], metadata=MagicMock(resource_version="1"))
+
+        informer = SharedInformer(list_func=list_func,
+                                  resync_period=resync_period)
+        informer._stop_event = stop_event = _RecordingStopEvent(now)
+
+        def fake_stream(func, **kw):
+            if now[0] >= stop_at[0]:
+                stop_event.set()
+                return iter([])
+            timeouts.append(kw["timeout_seconds"])
+            now[0] += (kw["timeout_seconds"] if watch_seconds is None
+                       else watch_seconds)
+            if len(timeouts) in watch_error_at:
+                raise ApiException(status=500)
+            return iter([])
+
+        with patch("kubernetes.informer.informer.Watch") as MockWatch, \
+                patch("kubernetes.informer.informer.time") as mock_time, \
+                patch("random.random", return_value=0.0):
+            mock_time.monotonic.side_effect = lambda: now[0]
+            MockWatch.return_value.stream.side_effect = fake_stream
+            MockWatch.return_value.resource_version = "1"
+
+            informer.start()
+            informer._thread.join(timeout=3)
+            if restart:
+                informer.stop()
+                now[0], stop_at[0] = restart
+                informer.start()
+                informer._thread.join(timeout=3)
+
+        self.assertFalse(informer._thread.is_alive())
+        return [round(t, 3) for t in list_times], timeouts, stop_event.waits
+
+    def test_resync_period_counts_from_last_list(self):
+        """A full List runs every resync_period, counted from the last list.
+
+        The watch timeout is rounded up to whole seconds, so a fractional
+        period resyncs at the next whole second.  A watch that closes after
+        1s is not a very short watch, so it reconnects without backoff.
+        """
+        cases = (
+            ("integer period", 2, None, [0, 2, 4, 6], [2, 2, 2]),
+            ("fractional period", 1.5, None, [0, 2, 4, 6], [2, 2, 2]),
+            ("Decimal period", Decimal("1.5"), None, [0, 2, 4, 6], [2, 2, 2]),
+            ("watch closes early", 3, 1, [0, 3, 6], [3, 2, 1] * 2),
+        )
+        for name, period, watch_seconds, expected_lists, \
+                expected_timeouts in cases:
+            with self.subTest(name):
+                list_times, timeouts, waits = self._run_resync_on_fake_clock(
+                    period, run_for=6, watch_seconds=watch_seconds)
+
+                self.assertEqual(list_times, expected_lists)
+                self.assertEqual(timeouts, expected_timeouts)
+                self.assertEqual(waits, [])
+
+    def test_resync_after_failure(self):
+        """Failures neither starve the resync nor list more than once a period.
+
+        After a failed watch the due resync is sent once the backoff wait
+        ends, and the watch reconnects without another wait.  Backoff waits
+        count towards the period, so a watch that keeps failing right away
+        lists once per wait once the waits exceed the period.  A failed
+        resync list is retried one period later, as a successful one is.
+        """
+        cases = (
+            ("watch fails when resync is due",
+             dict(resync_period=2, run_for=4.5, watch_error_at={1}),
+             [0, 2.8, 4.8], [2, 2], [0.8]),
+            ("watch keeps failing right away",
+             dict(resync_period=1, run_for=11, watch_seconds=0,
+                  watch_error_at=range(1, 10)),
+             [0, 2.4, 5.6, 12], [1, 1, 1, 1], [0.8, 1.6, 3.2, 6.4]),
+            ("resync list fails",
+             dict(resync_period=2, run_for=4.5, list_error_at={2}),
+             [0, 2, 4, 6], [2, 2, 2], []),
+        )
+        for name, kwargs, expected_lists, expected_timeouts, \
+                expected_waits in cases:
+            with self.subTest(name):
+                list_times, timeouts, waits = self._run_resync_on_fake_clock(
+                    **kwargs)
+
+                self.assertEqual(list_times, expected_lists)
+                self.assertEqual(timeouts, expected_timeouts)
+                self.assertEqual(waits, expected_waits)
+
+    def test_restart_resyncs_one_period_after_start(self):
+        """stop() then start() resumes the watch and keeps resyncing.
+
+        The resource version is kept, so the restart skips the list and the
+        first resync is due one period after the restart.
+        """
+        list_times, timeouts, _ = self._run_resync_on_fake_clock(
+            2, run_for=2, restart=(100, 104))
+
+        self.assertEqual(list_times, [0, 2, 102, 104])
+        self.assertEqual(timeouts, [2, 2, 2])
 
     # ------------------------------------------------------------------
     # Tests analogous to the JavaScript cache_test.ts and Java
