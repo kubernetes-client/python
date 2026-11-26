@@ -1109,6 +1109,29 @@ class TestKubeConfigLoader(BaseTestCase):
         self.assertEqual("Bearer abc123", loader.token)
 
     @mock.patch('kubernetes.config.kube_config.OAuth2Session.refresh_token')
+    @mock.patch('kubernetes.config.kube_config.OAuth2Session.send')
+    def test_oidc_refresh_uses_env_proxy_for_issuer(self, mock_send, mock_refresh):
+        mock_send.return_value.status_code = 200
+        mock_send.return_value.json.return_value = {
+            "token_endpoint": "https://example.org/identity/token"
+        }
+        mock_refresh.return_value = {"id_token": "abc123",
+                                     "refresh_token": "newtoken123"}
+
+        with mock.patch.dict(os.environ, {"HTTPS_PROXY": TEST_PROXY_URL}, clear=True):
+            loader = KubeConfigLoader(
+                config_dict=copy.deepcopy(self.TEST_KUBE_CONFIG),
+                active_context="expired_oidc",
+            )
+            self.assertTrue(loader._load_auth_provider_token())
+
+        self.assertEqual(
+            "https://example.org/identity/.well-known/openid-configuration",
+            mock_send.call_args.args[0].url,
+        )
+        self.assertEqual(TEST_PROXY_URL, mock_send.call_args.kwargs["proxies"]["https"])
+
+    @mock.patch('kubernetes.config.kube_config.OAuth2Session.refresh_token')
     @mock.patch('kubernetes.config.kube_config.OAuth2Session.get')
     def test_oidc_with_idp_ca_file_refresh(self, mock_ApiClient, mock_OAuth2Session):
         mock_response = mock.MagicMock()
