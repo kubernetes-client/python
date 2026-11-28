@@ -410,6 +410,10 @@ class SharedInformer:
                     )
                 self._fire(ERROR, exc)
             except Exception as exc:
+                if self._stop_event.is_set():
+                    # An error after stop was requested is not a failure:
+                    # stop() shuts the connection down, so the read fails.
+                    break
                 stream_closed = isinstance(exc, _WATCH_CLOSED_ERRORS)
                 watch_end = time.monotonic()
                 logger.exception("Unexpected error in watch loop; reconnecting")

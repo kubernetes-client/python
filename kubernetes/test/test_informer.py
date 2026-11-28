@@ -1479,6 +1479,35 @@ class TestSharedInformerWatchLoop(unittest.TestCase):
         mock_w.stream.assert_not_called()
         self.assertFalse(worker.is_alive())
 
+    def test_stop_during_watch_does_not_report_read_error(self):
+        """The read error caused by stop() is not reported as a failure."""
+        from urllib3.exceptions import ProtocolError
+
+        list_func = MagicMock(return_value=MagicMock(
+            items=[], metadata=MagicMock(resource_version="1")))
+        informer = SharedInformer(list_func=list_func)
+        errors = []
+        informer.add_event_handler(ERROR, errors.append)
+        watching = threading.Event()
+        shut_down = threading.Event()
+        self.addCleanup(shut_down.set)
+
+        def fake_stream(func, **kw):
+            # Watch.stop() shuts the connection down, so the read fails.
+            watching.set()
+            shut_down.wait(timeout=10)
+            raise ProtocolError("Response ended prematurely")
+
+        with patch("kubernetes.informer.informer.Watch") as MockWatch, \
+                self.assertNoLogs("kubernetes.informer.informer", "WARNING"):
+            MockWatch.return_value.stream.side_effect = fake_stream
+            MockWatch.return_value.stop.side_effect = shut_down.set
+            informer.start()
+            self.assertTrue(watching.wait(timeout=3))
+            informer.stop()
+
+        self.assertEqual(errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()
