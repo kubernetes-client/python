@@ -223,11 +223,15 @@ class SharedInformer:
 
     def stop(self):
         """Ask the background watch loop to stop and join the thread."""
+        # Set the event before reading _watch: _run_loop publishes _watch
+        # before re-checking the event.  Read _watch once because the loop
+        # may reset it to None concurrently.
         self._stop_event.set()
         with self._sync_cond:
             self._sync_cond.notify_all()
-        if self._watch is not None:
-            self._watch.stop()
+        watch = self._watch
+        if watch is not None:
+            watch.stop()
         if self._thread is not None:
             self._thread.join()
         self._thread = None
@@ -343,6 +347,13 @@ class SharedInformer:
             # Watch loop
             last_resync = time.monotonic()
             self._watch = Watch()
+            # stop() may have run during the list above, when there was no
+            # Watch to stop.  Check again after publishing self._watch so
+            # that such a stop() does not open a watch; a stop() that sees
+            # the new Watch relies on Watch.stop().
+            if self._stop_event.is_set():
+                self._watch = None
+                break
             kw = self._build_kwargs()
             kw["resource_version"] = self._resource_version
             # When a resync period is configured, set a matching server-side

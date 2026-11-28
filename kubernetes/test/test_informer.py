@@ -1431,6 +1431,54 @@ class TestSharedInformerWatchLoop(unittest.TestCase):
         # Still in cache.
         self.assertIsNotNone(informer.cache.get_by_key("default/stable-pod"))
 
+    def test_stop_during_initial_list_does_not_open_watch(self):
+        """stop() during the initial list returns without opening a watch."""
+        list_started = threading.Event()
+        release_list = threading.Event()
+        release_watch = threading.Event()
+        self.addCleanup(release_watch.set)
+        self.addCleanup(release_list.set)
+
+        list_resp = MagicMock()
+        list_resp.items = []
+        list_resp.metadata = MagicMock(resource_version="1")
+
+        def list_func(**kw):
+            list_started.set()
+            release_list.wait(timeout=10)
+            return list_resp
+
+        informer = SharedInformer(list_func=list_func)
+
+        with patch("kubernetes.informer.informer.Watch") as MockWatch:
+            mock_w = MagicMock()
+
+            def fake_stream(func, **kw):
+                # A quiet resource: the stream blocks without yielding events.
+                release_watch.wait(timeout=10)
+                return iter([])
+
+            mock_w.stream.side_effect = fake_stream
+            MockWatch.return_value = mock_w
+
+            informer.start()
+            self.assertTrue(list_started.wait(timeout=3))
+            worker = informer._thread
+            stopper = threading.Thread(target=informer.stop, daemon=True)
+            stopper.start()
+            self.assertTrue(informer._stop_event.wait(timeout=3))
+
+            release_list.set()
+            stopper.join(timeout=3)
+            stop_returned = not stopper.is_alive()
+            # Unblock a watch opened by mistake so the worker can exit.
+            release_watch.set()
+            worker.join(timeout=3)
+
+        self.assertTrue(stop_returned, "stop() did not return after the list")
+        mock_w.stream.assert_not_called()
+        self.assertFalse(worker.is_alive())
+
 
 if __name__ == "__main__":
     unittest.main()
