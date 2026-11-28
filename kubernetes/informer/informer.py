@@ -222,7 +222,12 @@ class SharedInformer:
         self._thread.start()
 
     def stop(self):
-        """Ask the background watch loop to stop and join the thread."""
+        """Ask the background watch loop to stop and join the thread.
+
+        When called from an event handler, it returns without waiting for
+        the thread to exit, and start() has no effect until the thread
+        exits; call stop() from another thread to wait for it.
+        """
         # Set the event before reading _watch: _run_loop publishes _watch
         # before re-checking the event.  Read _watch once because the loop
         # may reset it to None concurrently.
@@ -232,6 +237,10 @@ class SharedInformer:
         watch = self._watch
         if watch is not None:
             watch.stop()
+        if self._thread is threading.current_thread():
+            # Keep _thread so that start() does not run a second loop
+            # while this one is still exiting.
+            return
         if self._thread is not None:
             self._thread.join()
         self._thread = None

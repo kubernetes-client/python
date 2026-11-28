@@ -1508,6 +1508,33 @@ class TestSharedInformerWatchLoop(unittest.TestCase):
 
         self.assertEqual(errors, [])
 
+    def test_stop_from_handler_returns_to_handler(self):
+        """stop() called from a handler returns, and start() works again."""
+        pod = _make_pod("default", "p")
+        list_func = MagicMock(return_value=MagicMock(
+            items=[], metadata=MagicMock(resource_version="1")))
+        informer = SharedInformer(list_func=list_func)
+        after_stop = []
+
+        def handler(obj):
+            informer.stop()
+            after_stop.append(obj)
+
+        informer.add_event_handler(ADDED, handler)
+
+        with patch("kubernetes.informer.informer.Watch") as MockWatch, \
+                self.assertNoLogs("kubernetes.informer.informer", "WARNING"):
+            MockWatch.return_value.stream.side_effect = \
+                lambda func, **kw: iter([{"type": ADDED, "object": pod}])
+            informer.start()
+            informer._thread.join(timeout=3)
+            informer.start()
+            second = informer._thread
+            second.join(timeout=3)
+
+        self.assertEqual(after_stop, [pod, pod])
+        self.assertFalse(second.is_alive())
+
 
 if __name__ == "__main__":
     unittest.main()
