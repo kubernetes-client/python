@@ -429,38 +429,38 @@ class KubeConfigLoader:
         elif 'idp-certificate-authority' in provider['config']:
             ca_cert = provider['config']['idp-certificate-authority']
 
-        request = OAuth2Session(
+        with OAuth2Session(
             client_id=provider['config']['client-id'],
             auto_refresh_kwargs={
                 'client_id': provider['config']['client-id'],
                 'client_secret': provider['config']['client-secret']
             }
-        )
-        if ca_cert:
-            request.mount('https://', _PartialChainAdapter())
+        ) as request:
+            if ca_cert:
+                request.mount('https://', _PartialChainAdapter())
 
-        response = request.get(
-            "%s/.well-known/openid-configuration"
-            % provider['config']['idp-issuer-url'],
-            verify=ca_cert if ca_cert else False
-        )
-
-        if response.status_code != 200:
-            return
-
-        response = response.json()
-        request.auto_refresh_url = response['token_endpoint']
-
-        try:
-            refresh = request.refresh_token(
-                token_url=response['token_endpoint'],
-                refresh_token=provider['config']['refresh-token'],
-                auth=(provider['config']['client-id'],
-                      provider['config']['client-secret']),
-                verify=ca_cert
+            response = request.get(
+                "%s/.well-known/openid-configuration"
+                % provider['config']['idp-issuer-url'],
+                verify=ca_cert if ca_cert else False
             )
-        except oauthlib.oauth2.rfc6749.errors.InvalidClientIdError:
-            return
+
+            if response.status_code != 200:
+                return
+
+            response = response.json()
+            request.auto_refresh_url = response['token_endpoint']
+
+            try:
+                refresh = request.refresh_token(
+                    token_url=response['token_endpoint'],
+                    refresh_token=provider['config']['refresh-token'],
+                    auth=(provider['config']['client-id'],
+                          provider['config']['client-secret']),
+                    verify=ca_cert
+                )
+            except oauthlib.oauth2.rfc6749.errors.InvalidClientIdError:
+                return
 
         provider['config'].value['id-token'] = refresh['id_token']
         provider['config'].value['refresh-token'] = refresh['refresh_token']
