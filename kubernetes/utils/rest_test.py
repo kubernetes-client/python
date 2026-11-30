@@ -131,7 +131,8 @@ class RESTClientObjectContentTypeTest(unittest.TestCase):
         self.assertEqual(
             'application/json; charset=utf-8', headers['Content-Type'])
         self.assertEqual('{"a": 1}', body)
-        self.assertIs(headers, caller)
+        self.assertEqual({'Content-Type': 'application/json; charset=utf-8'},
+                         caller)
 
     def test_json_patch_list_keeps_json_patch_media_type(self):
         operations = [{'op': 'replace', 'path': '/a', 'value': 1}]
@@ -154,9 +155,11 @@ class RESTClientObjectContentTypeTest(unittest.TestCase):
             'application/strategic-merge-patch+json',
             headers['content-type'],
         )
-        self.assertNotIn('Content-Type', headers)
+        content_types = [key for key, _ in headers.items()
+                         if key.lower() == 'content-type']
+        self.assertEqual(['content-type'], content_types)
         self.assertEqual({'data': {'key': 'value'}}, json.loads(body))
-        self.assertIs(headers, caller)
+        self.assertEqual({'content-type': 'application/json-patch+json'}, caller)
 
     def test_structured_yaml_keeps_its_media_type(self):
         caller = {'Content-Type': 'application/apply-patch+yaml'}
