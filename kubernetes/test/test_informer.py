@@ -1495,6 +1495,110 @@ class TestSharedInformerWatchLoop(unittest.TestCase):
         # Still in cache.
         self.assertIsNotNone(informer.cache.get_by_key("default/stable-pod"))
 
+    def test_stop_during_initial_list_does_not_open_watch(self):
+        """stop() during the initial list returns without opening a watch."""
+        list_started = threading.Event()
+        release_list = threading.Event()
+        release_watch = threading.Event()
+        self.addCleanup(release_watch.set)
+        self.addCleanup(release_list.set)
+
+        list_resp = MagicMock()
+        list_resp.items = []
+        list_resp.metadata = MagicMock(resource_version="1")
+
+        def list_func(**kw):
+            list_started.set()
+            release_list.wait(timeout=10)
+            return list_resp
+
+        informer = SharedInformer(list_func=list_func)
+
+        with patch("kubernetes.informer.informer.Watch") as MockWatch:
+            mock_w = MagicMock()
+
+            def fake_stream(func, **kw):
+                # A quiet resource: the stream blocks without yielding events.
+                release_watch.wait(timeout=10)
+                return iter([])
+
+            mock_w.stream.side_effect = fake_stream
+            MockWatch.return_value = mock_w
+
+            informer.start()
+            self.assertTrue(list_started.wait(timeout=3))
+            worker = informer._thread
+            stopper = threading.Thread(target=informer.stop, daemon=True)
+            stopper.start()
+            self.assertTrue(informer._stop_event.wait(timeout=3))
+
+            release_list.set()
+            stopper.join(timeout=3)
+            stop_returned = not stopper.is_alive()
+            # Unblock a watch opened by mistake so the worker can exit.
+            release_watch.set()
+            worker.join(timeout=3)
+
+        self.assertTrue(stop_returned, "stop() did not return after the list")
+        mock_w.stream.assert_not_called()
+        self.assertFalse(worker.is_alive())
+
+    def test_stop_during_watch_does_not_report_read_error(self):
+        """The read error caused by stop() is not reported as a failure."""
+        from urllib3.exceptions import ProtocolError
+
+        list_func = MagicMock(return_value=MagicMock(
+            items=[], metadata=MagicMock(resource_version="1")))
+        informer = SharedInformer(list_func=list_func)
+        errors = []
+        informer.add_event_handler(ERROR, errors.append)
+        watching = threading.Event()
+        shut_down = threading.Event()
+        self.addCleanup(shut_down.set)
+
+        def fake_stream(func, **kw):
+            # Watch.stop() shuts the connection down, so the read fails.
+            watching.set()
+            shut_down.wait(timeout=10)
+            raise ProtocolError("Response ended prematurely")
+
+        with patch("kubernetes.informer.informer.Watch") as MockWatch, \
+                self.assertNoLogs("kubernetes.informer.informer", "WARNING"):
+            MockWatch.return_value.stream.side_effect = fake_stream
+            MockWatch.return_value.stop.side_effect = shut_down.set
+            informer.start()
+            self.assertTrue(watching.wait(timeout=3))
+            informer.stop()
+
+        self.assertEqual(errors, [])
+
+    def test_stop_from_handler_returns_to_handler(self):
+        """stop() called from a handler returns, and start() works again."""
+        pod = _make_pod("default", "p")
+        list_func = MagicMock(return_value=MagicMock(
+            items=[], metadata=MagicMock(resource_version="1")))
+        informer = SharedInformer(list_func=list_func)
+        after_stop = []
+
+        def handler(obj):
+            informer.stop()
+            after_stop.append(obj)
+
+        informer.add_event_handler(ADDED, handler)
+
+        with patch("kubernetes.informer.informer.Watch") as MockWatch, \
+                self.assertNoLogs("kubernetes.informer.informer", "WARNING"):
+            MockWatch.return_value.stream.side_effect = \
+                lambda func, **kw: iter([{"type": ADDED, "object": pod}])
+            informer.start()
+            informer._thread.join(timeout=3)
+            informer.start()
+            second = informer._thread
+            second.join(timeout=3)
+
+        self.assertEqual(after_stop, [pod, pod])
+        self.assertFalse(second.is_alive())
+
 
 if __name__ == "__main__":
     unittest.main()
