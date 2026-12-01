@@ -18,9 +18,10 @@ import json
 import pydoc
 from collections.abc import Callable, Iterator
 from typing import Any, Generic, Literal, ParamSpec, Protocol, TypeVar
-from typing_extensions import TypedDict
+from typing_extensions import TypedDict, NotRequired
 
 from kubernetes import client
+from kubernetes.client import rest
 
 PYDOC_RETURN_LABEL = ":rtype:"
 PYDOC_FOLLOW_PARAM = ":param follow:"
@@ -38,7 +39,7 @@ _T = TypeVar("_T")
 _P = ParamSpec("_P")
 
 
-def _find_return_type(func) -> type[Any] | str:
+def _find_return_type(func) -> type[object] | str:
     return_type = inspect.signature(func).return_annotation
     if (
         return_type is not inspect.Signature.empty
@@ -101,13 +102,14 @@ class ListResponse(Protocol[_T]):
 
 
 class WatchEvent(TypedDict, Generic[_T]):
-    type: Literal["ADDED", "MODIFIED", "DELETED"]
+    type: Literal["ADDED", "MODIFIED", "DELETED", "BOOKMARK", "ERROR"]
     object: _T
+    raw_object: NotRequired[dict[str, Any]]
 
 
 class Watch:
 
-    def __init__(self, return_type: str | None = None):
+    def __init__(self, return_type: type[Any] | str | None = None):
         self._raw_return_type = return_type
         self._stop = False
         self._api_client = client.ApiClient()
@@ -163,7 +165,7 @@ class Watch:
         if rv and event.get('type') != 'ERROR':
             self.resource_version = rv
 
-    def unmarshal_event(self, data: type[Any] | str, return_type: type[Any] | str | None) -> Any | None:
+    def unmarshal_event(self, data: str, return_type: str | type[Any] | None) -> Any | None:
         if not data or data.isspace():
             return None
         try:
@@ -184,9 +186,12 @@ class Watch:
                     if isinstance(metadata, dict) and 'resourceVersion' in metadata:
                         self.resource_version = metadata['resourceVersion']
             elif js['type'] != 'ERROR':
+                # deserialize() does accept non-strings, but the Openapi Generator
+                # types it wrong
+                # https://github.com/OpenAPITools/openapi-generator/pull/25798
                 js['object'] = self._api_client.deserialize(
                     json.dumps(js['raw_object']),
-                    return_type,
+                    return_type,  # type: ignore[arg-type]
                     'application/json',
                 )
                 if hasattr(js['object'], 'metadata'):
@@ -203,7 +208,7 @@ class Watch:
 
     def stream(
         self, func: Callable[_P, ListResponse[_T]], *args: _P.args, **kwargs: _P.kwargs
-    ) -> Iterator[WatchEvent[_T]]:
+    ) -> Iterator[WatchEvent[_T] | str]:
         """Watch an API resource and stream the result back via a generator.
 
         Note that watching an API resource can expire. The method tries to
@@ -300,15 +305,18 @@ class Watch:
                             retry_after_410 = False
                             yield event
                     else:
-                        if line:  
+                        if line:
                             yield line  # Normal non-empty line
-                        else:  
-                            yield ''  # Only yield one empty line  
+                        else:
+                            yield ''  # Only yield one empty line
                     if self._stop:
                         break
             finally:
                 resp.close()
-                resp.release_conn()
+                resp.release_conn()  # type: ignore[attr-defined]
+                # release_conn() is defined in rest.RESTResponseType, but not rest.RESTResponse
+                # and the definitions of RESTResponse.data RESTResponseType.data differ
+                # so we can't multiply inherit from them.
                 self._resp = None
                 if self.resource_version is not None:
                     kwargs['resource_version'] = self.resource_version
