@@ -125,7 +125,9 @@ class SharedInformer:
         self._watch = None
         self._thread = None
         self._stop_event = threading.Event()
-        self._resource_version = None  # most recent RV seen; None forces a full re-list
+        # RV of the last list or processed watch event (an event dropped on
+        # stop is not processed); None forces a full re-list.
+        self._resource_version = None
         # Guards _synced; notified after each list and by stop() after it
         # sets _stop_event.
         self._sync_cond = threading.Condition()
@@ -338,7 +340,7 @@ class SharedInformer:
 
         A full re-list is only performed when ``self._resource_version`` is
         ``None`` (first start or after a 410 Gone response).  On all other
-        reconnects the most recent ``resourceVersion`` is reused so that no
+        reconnects the last processed ``resourceVersion`` is reused so that no
         events are missed and the API server does not need to send a full
         object snapshot.
         """
@@ -391,8 +393,10 @@ class SharedInformer:
                     obj = event.get("object")
                     # Sync the most recent resource version from the Watch
                     # instance (updated by unmarshal_event before yielding).
-                    # Do this before firing handlers so consumers that wake on
-                    # an event immediately see the advanced resource version.
+                    # Do this after the stop check above, so an event dropped
+                    # on stop() does not advance it, and before firing
+                    # handlers so consumers that wake on an event immediately
+                    # see the advanced resource version.
                     if self._watch is not None and self._watch.resource_version:
                         self._resource_version = self._watch.resource_version
                     if evt_type == ADDED:
@@ -435,16 +439,7 @@ class SharedInformer:
                 logger.exception("Unexpected error in watch loop; reconnecting")
                 self._fire(ERROR, exc)
             finally:
-                # Capture the most recent resource version seen by the Watch
-                # (updated on every ADDED/MODIFIED/DELETED/BOOKMARK event) so
-                # that the next watch connection can resume without re-listing.
-                # Do not overwrite a None that was set by a 410 handler above.
-                if (
-                    self._resource_version is not None
-                    and self._watch is not None
-                    and self._watch.resource_version
-                ):
-                    self._resource_version = self._watch.resource_version
+                # The resource version is synced per processed event above.
                 self._watch = None
 
             # Back off after any failure (410 included) and after a very short
