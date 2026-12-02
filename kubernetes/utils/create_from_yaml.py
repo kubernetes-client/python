@@ -13,18 +13,30 @@
 # limitations under the License.
 
 
+from __future__ import annotations
+
 import os
 import re
+from typing import TYPE_CHECKING, Any, Iterable
 
 import yaml
+
+if TYPE_CHECKING:
+    from kubernetes.client import ApiClient
+    from kubernetes.client.exceptions import ApiException
 
 UPPER_FOLLOWED_BY_LOWER_RE = re.compile("(.)([A-Z][a-z]+)")
 LOWER_OR_NUM_FOLLOWED_BY_UPPER_RE = re.compile("([a-z0-9])([A-Z])")
 
 
 def create_from_directory(
-    k8s_client, yaml_dir=None, verbose=False, namespace="default", apply=False, **kwargs
-):
+    k8s_client: ApiClient,
+    yaml_dir: str | os.PathLike[str] | None = None,
+    verbose: bool = False,
+    namespace: str = "default",
+    apply: bool = False,
+    **kwargs: Any,
+) -> list[list[list[Any]]]:
     """
     Perform an action from files from a directory. Pass True for verbose to
     print confirmation information.
@@ -95,14 +107,14 @@ def create_from_directory(
 
 
 def create_from_yaml(
-    k8s_client,
-    yaml_file=None,
-    yaml_objects=None,
-    verbose=False,
-    namespace="default",
-    apply=False,
-    **kwargs,
-):
+    k8s_client: ApiClient,
+    yaml_file: str | os.PathLike[str] | None = None,
+    yaml_objects: list[dict[str, Any]] | None = None,
+    verbose: bool = False,
+    namespace: str = "default",
+    apply: bool = False,
+    **kwargs: Any,
+) -> list[list[Any]]:
     """
     Perform an action from a yaml file. Pass True for verbose to
     print confirmation information.
@@ -167,7 +179,7 @@ def create_from_yaml(
             yaml_implicit_resolvers.pop("=")
 
     if yaml_objects:
-        yml_document_all = yaml_objects
+        yml_document_all: Iterable[dict[str, Any]] = yaml_objects
         return create_with(yml_document_all)
     elif yaml_file:
         with open(os.path.abspath(yaml_file)) as f:
@@ -180,8 +192,13 @@ def create_from_yaml(
 
 
 def create_from_dict(
-    k8s_client, data, verbose=False, namespace="default", apply=False, **kwargs
-):
+    k8s_client: ApiClient,
+    data: dict[str, Any],
+    verbose: bool = False,
+    namespace: str = "default",
+    apply: bool = False,
+    **kwargs: Any,
+) -> list[Any]:
     """
     Perform an action from a dictionary containing valid kubernetes
     API object (i.e. List, Service, etc).
@@ -251,8 +268,12 @@ def create_from_dict(
 
 
 def create_from_yaml_single_item(
-    k8s_client, yml_object, verbose=False, apply=False, **kwargs
-):
+    k8s_client: ApiClient,
+    yml_object: dict[str, Any],
+    verbose: bool = False,
+    apply: bool = False,
+    **kwargs: Any,
+) -> Any:
     kind = yml_object["kind"]
     if apply is True:
         from kubernetes.dynamic.client import DynamicClient
@@ -315,10 +336,10 @@ class FailToCreateError(Exception):
     handling a yaml file.
     """
 
-    def __init__(self, api_exceptions):
+    def __init__(self, api_exceptions: list[ApiException]) -> None:
         self.api_exceptions = api_exceptions
 
-    def __str__(self):
+    def __str__(self) -> str:
         msg = ""
         for api_exception in self.api_exceptions:
             msg += "Error from server ({0}): {1}".format(

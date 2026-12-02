@@ -13,18 +13,26 @@
 # limitations under the License.
 
 
+from __future__ import annotations
+
+import os
 import re
 from os import path
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
+if TYPE_CHECKING:
+    from kubernetes.aio.client import ApiClient
+    from kubernetes.aio.client.exceptions import ApiException
+
 
 async def create_from_yaml(
-        k8s_client,
-        yaml_file,
-        verbose=False,
-        namespace="default",
-        **kwargs):
+        k8s_client: ApiClient,
+        yaml_file: str | os.PathLike[str],
+        verbose: bool = False,
+        namespace: str = "default",
+        **kwargs: Any) -> list[list[Any]]:
     """
     Perform an action from a yaml file. Pass True for verbose to
     print confirmation information.
@@ -78,11 +86,11 @@ async def create_from_yaml(
 
 
 async def create_from_dict(
-        k8s_client,
-        data,
-        verbose=False,
-        namespace="default",
-        **kwargs):
+        k8s_client: ApiClient,
+        data: dict[str, Any],
+        verbose: bool = False,
+        namespace: str = "default",
+        **kwargs: Any) -> list[Any]:
     """
     Perform an action from a yaml file. Pass True for verbose to
     print confirmation information.
@@ -151,11 +159,11 @@ async def create_from_dict(
 
 
 async def create_from_yaml_single_item(
-        k8s_client,
-        yml_object,
-        verbose=False,
-        namespace="default",
-        **kwargs):
+        k8s_client: ApiClient,
+        yml_object: dict[str, Any],
+        verbose: bool = False,
+        namespace: str = "default",
+        **kwargs: Any) -> Any:
     from kubernetes.aio import client
 
     group, _, version = yml_object["apiVersion"].partition("/")
@@ -196,10 +204,10 @@ class FailToCreateError(Exception):
     handling a yaml file.
     """
 
-    def __init__(self, api_exceptions):
+    def __init__(self, api_exceptions: list[ApiException]) -> None:
         self.api_exceptions = api_exceptions
 
-    def __str__(self):
+    def __str__(self) -> str:
         msg = ""
         for api_exception in self.api_exceptions:
             msg += "Error from server ({0}): {1}".format(

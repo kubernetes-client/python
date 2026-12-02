@@ -12,13 +12,31 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from __future__ import annotations
+
+import os
 from os.path import exists, expanduser
+from typing import IO, TYPE_CHECKING, Any, cast
 
 from .config_exception import ConfigException
 from .incluster_config import load_incluster_config
 from .kube_config import (KUBE_CONFIG_DEFAULT_LOCATION,
                           list_kube_config_contexts, load_kube_config,
                           load_kube_config_from_dict, new_client_from_config, new_client_from_config_dict)
+
+if TYPE_CHECKING:
+    from typing_extensions import TypedDict, Unpack
+
+    from kubernetes.client import Configuration
+
+    class _LoadConfigKwargs(TypedDict, total=False):
+        config_file: str | IO[str] | IO[bytes] | None
+        kube_config_path: str | IO[str] | IO[bytes] | None
+        context: str | None
+        client_configuration: Configuration | None
+        persist_config: bool
+        temp_file_path: str | os.PathLike[str] | None
+        try_refresh_token: bool
 
 __all__ = [
     "ConfigException",
@@ -33,7 +51,7 @@ __all__ = [
 ]
 
 
-def load_config(**kwargs):
+def load_config(**kwargs: Unpack[_LoadConfigKwargs]) -> None:
     """
     Wrapper function to load the kube_config.
     It will initially try to load_kube_config from provided path,
@@ -45,17 +63,21 @@ def load_config(**kwargs):
     can be passed to either load_kube_config or
     load_incluster_config functions.
     """
-    if "config_file" in kwargs.keys():
-        load_kube_config(**kwargs)
-    elif "kube_config_path" in kwargs.keys():
-        kwargs["config_file"] = kwargs.pop("kube_config_path", None)
-        load_kube_config(**kwargs)
+    # Each key is forwarded to whichever loader is picked below, which a
+    # type checker cannot follow through the branches.
+    loader_kwargs = cast("dict[str, Any]", kwargs)
+    if "config_file" in loader_kwargs.keys():
+        load_kube_config(**loader_kwargs)
+    elif "kube_config_path" in loader_kwargs.keys():
+        loader_kwargs["config_file"] = loader_kwargs.pop(
+            "kube_config_path", None)
+        load_kube_config(**loader_kwargs)
     elif exists(expanduser(KUBE_CONFIG_DEFAULT_LOCATION)):
-        load_kube_config(**kwargs)
+        load_kube_config(**loader_kwargs)
     else:
         print(
             "kube_config_path not provided and "
             "default location ({0}) does not exist. "
             "Using inCluster Config. "
             "This might not work.".format(KUBE_CONFIG_DEFAULT_LOCATION))
-        load_incluster_config(**kwargs)
+        load_incluster_config(**loader_kwargs)
