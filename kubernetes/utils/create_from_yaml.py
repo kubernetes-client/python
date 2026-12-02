@@ -17,10 +17,14 @@ from __future__ import annotations
 
 import os
 import re
-from typing import TYPE_CHECKING, Any, Iterable
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
+# kubernetes.client imports kubernetes.utils through its rest module, so
+# client types are imported for type checking only, avoiding a
+# circular import.
 if TYPE_CHECKING:
     from kubernetes.client import ApiClient
     from kubernetes.client.exceptions import ApiException

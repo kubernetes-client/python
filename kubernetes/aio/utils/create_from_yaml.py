@@ -22,6 +22,9 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
+# kubernetes.aio.client imports kubernetes.aio.utils through its rest
+# module, so client types are imported for type checking only, avoiding
+# a circular import.
 if TYPE_CHECKING:
     from kubernetes.aio.client import ApiClient
     from kubernetes.aio.client.exceptions import ApiException

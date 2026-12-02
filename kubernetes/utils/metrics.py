@@ -21,8 +21,12 @@ metrics.k8s.io API endpoint, enabling monitoring and autoscaling workflows.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Iterable, cast
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any, cast
 
+# kubernetes.client imports kubernetes.utils through its rest module, so
+# client types are imported for type checking only, avoiding a
+# circular import.
 if TYPE_CHECKING:
     from kubernetes.client import ApiClient
     from kubernetes.client.api.custom_objects_api import CustomObjectsApi
@@ -169,7 +173,7 @@ def get_pods_metrics(api_client: ApiClient, namespace: str,
 
 def get_pods_metrics_in_all_namespaces(
         api_client: ApiClient, namespaces: Iterable[str],
-        label_selector: str | None = None) -> dict[str, Any]:
+        label_selector: str | None = None) -> dict[str, dict[str, Any]]:
     """
     Fetch pod metrics across multiple namespaces.
     
@@ -212,7 +216,7 @@ def get_pods_metrics_in_all_namespaces(
         ...         pod_count = len(result.get('items', []))
         ...         print(f"{ns}: {pod_count} pods")
     """
-    results: dict[str, Any] = {}
+    results: dict[str, dict[str, Any]] = {}
     
     for ns in namespaces:
         try:
