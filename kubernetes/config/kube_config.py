@@ -24,6 +24,7 @@ import ssl
 import subprocess
 import tempfile
 from collections import namedtuple
+from typing import IO, Any
 
 import oauthlib.oauth2
 import urllib3
@@ -773,7 +774,9 @@ def _get_kube_config_loader(
             **kwargs)
 
 
-def list_kube_config_contexts(config_file=None):
+def list_kube_config_contexts(
+        config_file: str | IO[str] | IO[bytes] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
 
     if config_file is None:
         config_file = KUBE_CONFIG_DEFAULT_LOCATION
@@ -782,10 +785,12 @@ def list_kube_config_contexts(config_file=None):
     return loader.list_contexts(), loader.current_context
 
 
-def load_kube_config(config_file=None, context=None,
-                     client_configuration=None,
-                     persist_config=True,
-                     temp_file_path=None):
+def load_kube_config(
+        config_file: str | IO[str] | IO[bytes] | None = None,
+        context: str | None = None,
+        client_configuration: Configuration | None = None,
+        persist_config: bool = True,
+        temp_file_path: str | os.PathLike[str] | None = None) -> None:
     """Loads authentication and cluster information from kube-config file
     and stores them in kubernetes.client.configuration.
 
@@ -815,10 +820,12 @@ def load_kube_config(config_file=None, context=None,
         loader.load_and_set(client_configuration)
 
 
-def load_kube_config_from_dict(config_dict, context=None,
-                               client_configuration=None,
-                               persist_config=True,
-                               temp_file_path=None):
+def load_kube_config_from_dict(
+        config_dict: dict[str, Any] | None,
+        context: str | None = None,
+        client_configuration: Configuration | None = None,
+        persist_config: bool = True,
+        temp_file_path: str | os.PathLike[str] | None = None) -> None:
     """Loads authentication and cluster information from config_dict file
     and stores them in kubernetes.client.configuration.
 
@@ -850,10 +857,10 @@ def load_kube_config_from_dict(config_dict, context=None,
 
 
 def new_client_from_config(
-        config_file=None,
-        context=None,
-        persist_config=True,
-        client_configuration=None):
+        config_file: str | IO[str] | IO[bytes] | None = None,
+        context: str | None = None,
+        persist_config: bool = True,
+        client_configuration: Configuration | None = None) -> ApiClient:
     """
     Loads configuration the same as load_kube_config but returns an ApiClient
     to be used with any API object. This will allow the caller to concurrently
@@ -868,11 +875,11 @@ def new_client_from_config(
 
 
 def new_client_from_config_dict(
-        config_dict=None,
-        context=None,
-        persist_config=True,
-        temp_file_path=None,
-        client_configuration=None):
+        config_dict: dict[str, Any] | None = None,
+        context: str | None = None,
+        persist_config: bool = True,
+        temp_file_path: str | os.PathLike[str] | None = None,
+        client_configuration: Configuration | None = None) -> ApiClient:
     """
     Loads configuration the same as load_kube_config_from_dict but returns an ApiClient
     to be used with any API object. This will allow the caller to concurrently

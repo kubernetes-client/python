@@ -11,8 +11,14 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import os
 import warnings
 from os.path import exists, expanduser
+from typing import Any, TypedDict, cast
+
+from typing_extensions import Unpack
+
+from kubernetes.aio.client import Configuration
 
 from .config_exception import ConfigException
 from .incluster_config import load_incluster_config
@@ -21,6 +27,17 @@ from .kube_config import (
     load_kube_config_from_dict, new_client_from_config,
     new_client_from_config_dict, refresh_token,
 )
+
+
+class _LoadConfigKwargs(TypedDict, total=False):
+    config_file: str | None
+    kube_config_path: str | None
+    context: str | None
+    client_configuration: Configuration | None
+    persist_config: bool
+    temp_file_path: str | os.PathLike[str] | None
+    try_refresh_token: bool
+
 
 __all__ = [
     "ConfigException",
@@ -36,7 +53,7 @@ __all__ = [
 ]
 
 
-async def load_config(**kwargs):
+async def load_config(**kwargs: Unpack[_LoadConfigKwargs]) -> None:
     """
     Wrapper function to load the kube_config.
     It will initially try to load_kube_config from provided path,
@@ -48,13 +65,17 @@ async def load_config(**kwargs):
     can be passed to either load_kube_config or
     load_incluster_config functions.
     """
-    if "config_file" in kwargs.keys():
-        await load_kube_config(**kwargs)
-    elif "kube_config_path" in kwargs.keys():
-        kwargs["config_file"] = kwargs.pop("kube_config_path", None)
-        await load_kube_config(**kwargs)
+    # Each key is forwarded to whichever loader is picked below, which a
+    # type checker cannot follow through the branches.
+    loader_kwargs = cast(dict[str, Any], kwargs)
+    if "config_file" in loader_kwargs.keys():
+        await load_kube_config(**loader_kwargs)
+    elif "kube_config_path" in loader_kwargs.keys():
+        loader_kwargs["config_file"] = loader_kwargs.pop(
+            "kube_config_path", None)
+        await load_kube_config(**loader_kwargs)
     elif exists(expanduser(KUBE_CONFIG_DEFAULT_LOCATION)):
-        await load_kube_config(**kwargs)
+        await load_kube_config(**loader_kwargs)
     else:
         warnings.warn(
             "kube_config_path not provided and "
@@ -62,4 +83,4 @@ async def load_config(**kwargs):
             "Using inCluster Config. "
             "This might not work.".format(KUBE_CONFIG_DEFAULT_LOCATION)
         )
-        load_incluster_config(**kwargs)
+        load_incluster_config(**loader_kwargs)
