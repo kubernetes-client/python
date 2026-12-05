@@ -1184,10 +1184,9 @@ class TestKubeConfigLoader(BaseTestCase):
                                  isinstance(adapter, _PartialChainAdapter))
                 verify = mock_get.call_args.kwargs['verify']
                 self.assertEqual(
-                    mock_refresh_token.call_args.kwargs['verify'],
-                    verify if partial_chain else None)
+                    mock_refresh_token.call_args.kwargs['verify'], verify)
                 if not partial_chain:
-                    self.assertFalse(verify)
+                    self.assertIsNone(verify)
 
     def test_partial_chain_context(self):
         ssl_context = _partial_chain_context()

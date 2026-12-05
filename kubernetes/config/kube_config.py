@@ -442,7 +442,7 @@ class KubeConfigLoader:
             response = request.get(
                 "%s/.well-known/openid-configuration"
                 % provider['config']['idp-issuer-url'],
-                verify=ca_cert if ca_cert else False
+                verify=ca_cert
             )
 
             if response.status_code != 200:
