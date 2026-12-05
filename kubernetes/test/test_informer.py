@@ -975,6 +975,106 @@ class TestSharedInformerWatchLoop(unittest.TestCase):
         self.assertEqual(list_func.call_count, 1)
         self.assertEqual(stream_calls["n"], 2)
 
+    def test_event_received_after_stop_is_not_skipped_on_restart(self):
+        """An event dropped on stop() is watched again after restart."""
+        pod = _make_pod("default", "late-pod")
+        server_events = [("11", pod)]
+
+        list_func = MagicMock()
+        list_resp = MagicMock()
+        list_resp.items = []
+        list_resp.metadata = MagicMock(resource_version="10")
+        list_func.return_value = list_resp
+
+        informer = SharedInformer(list_func=list_func)
+        stream_rvs = []
+
+        with patch("kubernetes.informer.informer.Watch") as MockWatch:
+            mock_w = MagicMock()
+
+            def fake_stream(func, **kw):
+                # Replay the events newer than the requested resource version.
+                stream_rvs.append(kw.get("resource_version"))
+                for rv, obj in server_events:
+                    if int(rv) > int(kw["resource_version"]):
+                        # Watch.unmarshal_event advances it before yielding.
+                        mock_w.resource_version = rv
+                        if len(stream_rvs) == 1:
+                            # stop() lands between reading and applying it.
+                            informer._stop_event.set()
+                        yield {"type": "ADDED", "object": obj}
+                informer._stop_event.set()
+
+            mock_w.stream.side_effect = fake_stream
+            MockWatch.return_value = mock_w
+
+            informer.start()
+            informer._thread.join(timeout=3)
+            self.assertEqual(informer.cache.list(), [])
+
+            informer.start()
+            informer._thread.join(timeout=3)
+
+        # The restarted watch resumes before the dropped event and receives it.
+        self.assertIs(informer.cache.get_by_key("default/late-pod"), pod)
+        self.assertEqual(stream_rvs, ["10", "10"])
+        self.assertEqual(list_func.call_count, 1)
+
+    def test_events_after_failing_cache_update_are_still_applied(self):
+        """An event that always fails key_func is skipped.
+
+        The failed event must not block later events by making every
+        reconnect resume before it.
+        """
+        bad = _make_pod("default", "bad")
+        good = _make_pod("default", "good")
+        server_events = [("11", bad), ("12", good)]
+
+        list_func = MagicMock()
+        list_resp = MagicMock()
+        list_resp.items = []
+        list_resp.metadata = MagicMock(resource_version="10")
+        list_func.return_value = list_resp
+
+        def key_func(obj):
+            if obj is bad:
+                raise RuntimeError("key_func failed")
+            return _meta_namespace_key(obj)
+
+        added = []
+        errors = []
+        informer = SharedInformer(list_func=list_func, key_func=key_func)
+        informer.add_event_handler(ADDED, added.append)
+        informer.add_event_handler(ERROR, errors.append)
+        stream_rvs = []
+
+        with patch("kubernetes.informer.informer.Watch") as MockWatch:
+            mock_w = MagicMock()
+
+            def fake_stream(func, **kw):
+                # Replay the events newer than the requested resource version.
+                stream_rvs.append(kw.get("resource_version"))
+                if len(stream_rvs) > 3:
+                    informer._stop_event.set()
+                    return
+                for rv, pod in server_events:
+                    if int(rv) > int(kw["resource_version"]):
+                        mock_w.resource_version = rv
+                        yield {"type": "ADDED", "object": pod}
+                informer._stop_event.set()
+
+            mock_w.stream.side_effect = fake_stream
+            MockWatch.return_value = mock_w
+
+            informer.start()
+            informer._thread.join(timeout=3)
+
+        self.assertEqual(stream_rvs, ["10", "11"])
+        self.assertEqual(informer.cache.list_keys(), ["default/good"])
+        self.assertEqual(added, [good])
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], RuntimeError)
+
     def test_410_gone_triggers_relist(self):
         """A 410 Gone ApiException must reset resource_version and trigger re-list."""
         from kubernetes.client.exceptions import ApiException
