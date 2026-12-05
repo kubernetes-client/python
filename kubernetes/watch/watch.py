@@ -292,6 +292,12 @@ class Watch:
                             yield ''  # Only yield one empty line  
                     if self._stop:
                         break
+            except Exception:
+                # An error after stop was requested is not a failure:
+                # stop() shuts the connection down, so the read fails.
+                if not self._stop:
+                    raise
+                break
             finally:
                 resp.close()
                 resp.release_conn()

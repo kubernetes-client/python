@@ -21,6 +21,8 @@ from typing import Any, Optional
 import unittest
 from unittest.mock import Mock, call
 
+from urllib3.exceptions import ProtocolError
+
 from kubernetes import client, config
 from kubernetes.client import ApiException
 
@@ -541,6 +543,55 @@ class WatchTests(unittest.TestCase):
         second_resp.stream.assert_not_called()
         second_resp.close.assert_called_once()
         second_resp.release_conn.assert_called_once()
+
+    def test_watch_stop_from_another_thread_ends_stream_quietly(self):
+        """The read error caused by stop() from another thread is not
+        raised."""
+        cases = [
+            ("watch", ':rtype: V1NamespaceList',
+             '{"type": "ADDED", "object": 1}\n',
+             [{"type": "ADDED", "object": 1.0, "raw_object": 1}]),
+            ("follow", ':param follow:\n:type follow: bool\n:rtype: str',
+             'log_line_1\n', ['log_line_1']),
+        ]
+        for name, doc, line, expected in cases:
+            with self.subTest(name):
+                # given
+                reading = threading.Event()
+                stopped = threading.Event()
+
+                def stream(**kwargs):
+                    yield line
+                    # The next read blocks until stop() shuts the
+                    # connection down, and then fails.
+                    reading.set()
+                    stopped.wait(timeout=5)
+                    raise ProtocolError("Response ended prematurely")
+
+                fake_resp = Mock()
+                fake_resp.stream = Mock(side_effect=stream)
+                fake_api = Mock()
+                fake_api.read = Mock(return_value=fake_resp)
+                fake_api.read.__doc__ = doc
+                w = Watch(float)
+
+                def stop():
+                    reading.wait(timeout=5)
+                    w.stop()
+                    stopped.set()
+
+                stopper = threading.Thread(target=stop)
+                stopper.start()
+
+                # when
+                items = list(w.stream(fake_api.read))
+                stopper.join(timeout=5)
+
+                # then
+                self.assertEqual(expected, items)
+                fake_api.read.assert_called_once()
+                fake_resp.close.assert_called_once()
+                fake_resp.release_conn.assert_called_once()
 
     def test_unmarshal_with_float_object(self):
         w = Watch()
