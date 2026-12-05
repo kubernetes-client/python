@@ -300,6 +300,8 @@ class KubeConfigLoader(object):
             # of an open NamedTemporaryFile, which cannot be reopened by path
             # on Windows while the original handle is still open.
             ssl_ca_cert = _create_temp_file_with_content(cert_auth_data)
+        elif 'idp-certificate-authority' in provider['config']:
+            ssl_ca_cert = provider['config']['idp-certificate-authority']
 
         requestor = OpenIDRequestor(
             provider['config']['client-id'],

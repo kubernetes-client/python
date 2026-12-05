@@ -1,3 +1,5 @@
+import ssl
+
 import aiohttp
 
 from .config_exception import ConfigException
@@ -18,10 +20,12 @@ class OpenIDRequestor:
         self._well_known = None
 
     def _get_connector(self):
-        return aiohttp.TCPConnector(
-            verify_ssl=self._ssl_ca_cert is not None,
-            ssl_context=self._ssl_ca_cert
-        )
+        if self._ssl_ca_cert is None:
+            return aiohttp.TCPConnector()
+        ssl_context = ssl.create_default_context(cafile=self._ssl_ca_cert)
+        # lets the IdP CA be a leaf or intermediate, like kubectl
+        ssl_context.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+        return aiohttp.TCPConnector(ssl=ssl_context)
 
     def _client_session(self):
         return aiohttp.ClientSession(
