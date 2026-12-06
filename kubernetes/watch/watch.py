@@ -16,9 +16,12 @@ import http
 import inspect
 import json
 import pydoc
-from typing import Any
+from collections.abc import Callable, Iterator
+from typing import Any, Generic, Literal, ParamSpec, Protocol, TypeVar
+from typing_extensions import TypedDict, NotRequired
 
 from kubernetes import client
+from kubernetes.client import rest
 
 PYDOC_RETURN_LABEL = ":rtype:"
 PYDOC_FOLLOW_PARAM = ":param follow:"
@@ -32,8 +35,11 @@ TYPE_LIST_SUFFIX = "List"
 
 HTTP_STATUS_GONE = http.HTTPStatus.GONE
 
+_T = TypeVar("_T")
+_P = ParamSpec("_P")
 
-def _find_return_type(func):
+
+def _find_return_type(func) -> type[object] | str:
     return_type = inspect.signature(func).return_annotation
     if (
         return_type is not inspect.Signature.empty
@@ -91,16 +97,25 @@ def iter_resp_lines(resp, *, yield_unterminated_line=False):
     if yield_unterminated_line and buffer:
         yield buffer.decode("utf-8", errors="replace")
 
+class ListResponse(Protocol[_T]):
+    items: list[_T]
+
+
+class WatchEvent(TypedDict, Generic[_T]):
+    type: Literal["ADDED", "MODIFIED", "DELETED", "BOOKMARK", "ERROR"]
+    object: _T
+    raw_object: NotRequired[dict[str, Any]]
+
 
 class Watch:
 
-    def __init__(self, return_type=None):
+    def __init__(self, return_type: type[Any] | str | None = None):
         self._raw_return_type = return_type
         self._stop = False
         self._api_client = client.ApiClient()
-        self.resource_version = None
+        self.resource_version: object | None = None
 
-    def stop(self):
+    def stop(self) -> None:
         self._stop = True
         if hasattr(self, '_resp') and self._resp:
             import socket
@@ -117,8 +132,7 @@ class Watch:
             except Exception:
                 pass
 
-
-    def get_return_type(self, func):
+    def get_return_type(self, func) -> type[Any] | str:
         if self._raw_return_type:
             return self._raw_return_type
         return_type = _find_return_type(func)
@@ -132,7 +146,7 @@ class Watch:
             return getattr(client.models, item_type_name)
         return return_type
 
-    def get_watch_argument_name(self, func):
+    def get_watch_argument_name(self, func) -> Literal['follow'] | Literal['watch']:
         if (
             'follow' in inspect.signature(func).parameters
             or PYDOC_FOLLOW_PARAM in (pydoc.getdoc(func) or '')
@@ -151,7 +165,7 @@ class Watch:
         if rv and event.get('type') != 'ERROR':
             self.resource_version = rv
 
-    def unmarshal_event(self, data, return_type):
+    def unmarshal_event(self, data: str, return_type: str | type[Any] | None) -> Any | None:
         if not data or data.isspace():
             return None
         try:
@@ -172,9 +186,12 @@ class Watch:
                     if isinstance(metadata, dict) and 'resourceVersion' in metadata:
                         self.resource_version = metadata['resourceVersion']
             elif js['type'] != 'ERROR':
+                # deserialize() does accept non-strings, but the Openapi Generator
+                # types it wrong
+                # https://github.com/OpenAPITools/openapi-generator/pull/25798
                 js['object'] = self._api_client.deserialize(
                     json.dumps(js['raw_object']),
-                    return_type,
+                    return_type,  # type: ignore[arg-type]
                     'application/json',
                 )
                 if hasattr(js['object'], 'metadata'):
@@ -189,7 +206,9 @@ class Watch:
         except json.JSONDecodeError:
             return None
 
-    def stream(self, func, *args, **kwargs):
+    def stream(
+        self, func: Callable[_P, ListResponse[_T]], *args: _P.args, **kwargs: _P.kwargs
+    ) -> Iterator[WatchEvent[_T] | str]:
         """Watch an API resource and stream the result back via a generator.
 
         Note that watching an API resource can expire. The method tries to
@@ -238,7 +257,7 @@ class Watch:
         deserialize = kwargs.pop('deserialize', True)
         while True:
             resp = func(*args, **kwargs)
-            self._resp = resp
+            self._resp: ListResponse[_T] | None = resp
             try:
                 # stop() may have been called while the request was in
                 # flight. Keep this check after storing self._resp: stop()
@@ -286,10 +305,10 @@ class Watch:
                             retry_after_410 = False
                             yield event
                     else:
-                        if line:  
+                        if line:
                             yield line  # Normal non-empty line
-                        else:  
-                            yield ''  # Only yield one empty line  
+                        else:
+                            yield ''  # Only yield one empty line
                     if self._stop:
                         break
             except Exception:
@@ -300,7 +319,10 @@ class Watch:
                 break
             finally:
                 resp.close()
-                resp.release_conn()
+                resp.release_conn()  # type: ignore[attr-defined]
+                # release_conn() is defined in rest.RESTResponseType, but not rest.RESTResponse
+                # and the definitions of RESTResponse.data RESTResponseType.data differ
+                # so we can't multiply inherit from them.
                 self._resp = None
                 if self.resource_version is not None:
                     kwargs['resource_version'] = self.resource_version
