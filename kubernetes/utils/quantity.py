@@ -30,7 +30,7 @@ _EXPONENTS = {
 _BINARY_PREFIXES = "KMGTPE"
 
 
-def parse_quantity(quantity):
+def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
     """
     Parse kubernetes canonical form quantity like 200Mi to a decimal number.
     Supported SI suffixes:
@@ -52,7 +52,7 @@ def parse_quantity(quantity):
         return Decimal(quantity)
 
     quantity = str(quantity)
-    number = quantity
+    number: str | Decimal = quantity
     suffix = None
     if len(quantity) >= 2 and quantity[-1] == "i":
         if quantity[-2] in _EXPONENTS:

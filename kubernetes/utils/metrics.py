@@ -19,17 +19,29 @@ Provides helpers for fetching and processing resource usage data from the
 metrics.k8s.io API endpoint, enabling monitoring and autoscaling workflows.
 """
 
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any, cast
+
+# kubernetes.client imports kubernetes.utils through its rest module, so
+# client types are imported for type checking only, avoiding a
+# circular import.
+if TYPE_CHECKING:
+    from kubernetes.client import ApiClient
+    from kubernetes.client.api.custom_objects_api import CustomObjectsApi
+
 METRICS_API_GROUP = "metrics.k8s.io"
 METRICS_API_VERSION = "v1beta1"
 
 
-def _custom_objects_api(api_client):
+def _custom_objects_api(api_client: ApiClient) -> CustomObjectsApi:
     from kubernetes.client.api.custom_objects_api import CustomObjectsApi
 
     return CustomObjectsApi(api_client)
 
 
-def get_nodes_metrics(api_client):
+def get_nodes_metrics(api_client: ApiClient) -> dict[str, Any]:
     """
     Fetch current resource usage for all cluster nodes.
     
@@ -71,14 +83,17 @@ def get_nodes_metrics(api_client):
         ...     print(f"Node {name}: CPU={cpu}, Memory={mem}")
     """
     api = _custom_objects_api(api_client)
-    return api.list_cluster_custom_object(
+    # The generated method is typed as `object` because the endpoint has no
+    # response schema; at runtime it returns the decoded JSON object.
+    return cast(dict[str, Any], api.list_cluster_custom_object(
         group=METRICS_API_GROUP,
         version=METRICS_API_VERSION,
         plural="nodes"
-    )
+    ))
 
 
-def get_pods_metrics(api_client, namespace, label_selector=None):
+def get_pods_metrics(api_client: ApiClient, namespace: str,
+                     label_selector: str | None = None) -> dict[str, Any]:
     """
     Fetch current resource usage for pods in a namespace.
     
@@ -142,7 +157,7 @@ def get_pods_metrics(api_client, namespace, label_selector=None):
     
     api = _custom_objects_api(api_client)
     
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "group": METRICS_API_GROUP,
         "version": METRICS_API_VERSION,
         "namespace": namespace,
@@ -152,10 +167,13 @@ def get_pods_metrics(api_client, namespace, label_selector=None):
     if label_selector:
         kwargs["label_selector"] = label_selector
     
-    return api.list_namespaced_custom_object(**kwargs)
+    # See the note in get_nodes_metrics about the `object` return type.
+    return cast(dict[str, Any], api.list_namespaced_custom_object(**kwargs))
 
 
-def get_pods_metrics_in_all_namespaces(api_client, namespaces, label_selector=None):
+def get_pods_metrics_in_all_namespaces(
+        api_client: ApiClient, namespaces: Iterable[str],
+        label_selector: str | None = None) -> dict[str, dict[str, Any]]:
     """
     Fetch pod metrics across multiple namespaces.
     
@@ -198,7 +216,7 @@ def get_pods_metrics_in_all_namespaces(api_client, namespaces, label_selector=No
         ...         pod_count = len(result.get('items', []))
         ...         print(f"{ns}: {pod_count} pods")
     """
-    results = {}
+    results: dict[str, dict[str, Any]] = {}
     
     for ns in namespaces:
         try:
