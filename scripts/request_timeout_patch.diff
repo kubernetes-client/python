@@ -1,0 +1,45 @@
+diff --git a/kubernetes/client/api_client.py b/kubernetes/client/api_client.py
+index f763400..6200923 100644
+--- a/kubernetes/client/api_client.py
++++ b/kubernetes/client/api_client.py
+@@ -364,6 +364,9 @@ class ApiClient:
+         :return: RESTResponse
+         """
+ 
++        if _request_timeout is None:
++            _request_timeout = getattr(self.configuration, 'request_timeout', None)
++
+         try:
+             # perform request and return response
+             response_data = self.rest_client.request(
+diff --git a/kubernetes/client/configuration.py b/kubernetes/client/configuration.py
+index d3a0009..90d1ca6 100644
+--- a/kubernetes/client/configuration.py
++++ b/kubernetes/client/configuration.py
+@@ -17,7 +17,7 @@ from logging import FileHandler
+ import multiprocessing
+ import ssl
+ import sys
+-from typing import Any, ClassVar, Dict, List, Literal, Optional, TypedDict, Union
++from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, TypedDict, Union
+ from urllib.parse import urlparse
+ from urllib.request import getproxies
+ from typing_extensions import NotRequired, Self
+@@ -238,6 +238,7 @@ conf = client.Configuration(
+         date_format: str="%Y-%m-%d",
+         *,
+         debug: Optional[bool] = None,
++        request_timeout: Optional[Union[int, float, Tuple[Optional[Union[int, float]], Optional[Union[int, float]]]]] = None,
+     ) -> None:
+         """Constructor
+         """
+@@ -365,6 +366,9 @@ conf = client.Configuration(
+         self.retries = retries
+         """Retry configuration
+         """
++        self.request_timeout = request_timeout
++        """Default request timeout for API calls (seconds or (connect, read) tuple).
++        """
+         self.client_go_retries = False
+         """Enable Kubernetes client-go-compatible retry semantics.
+ 

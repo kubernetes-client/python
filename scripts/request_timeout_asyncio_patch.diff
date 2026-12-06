@@ -1,0 +1,45 @@
+diff --git a/kubernetes/aio/client/api_client.py b/kubernetes/aio/client/api_client.py
+index dbe1a0a..bb764c8 100644
+--- a/kubernetes/aio/client/api_client.py
++++ b/kubernetes/aio/client/api_client.py
+@@ -292,6 +292,9 @@ class ApiClient:
+         :return: RESTResponse
+         """
+ 
++        if _request_timeout is None:
++            _request_timeout = getattr(self.configuration, 'request_timeout', None)
++
+         try:
+             # perform request and return response
+             response_data = await self.rest_client.request(
+diff --git a/kubernetes/aio/client/configuration.py b/kubernetes/aio/client/configuration.py
+index 0564e4f..3b2cb69 100644
+--- a/kubernetes/aio/client/configuration.py
++++ b/kubernetes/aio/client/configuration.py
+@@ -19,7 +19,7 @@ import http.client as httplib
+ import logging
+ from logging import FileHandler
+ import sys
+-from typing import Any, ClassVar, Dict, List, Literal, Optional, TypedDict, Union
++from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, TypedDict, Union
+ from typing_extensions import NotRequired, Self
+ 
+ 
+@@ -245,6 +245,7 @@ conf = client.Configuration(
+         date_format: str="%Y-%m-%d",
+         *,
+         debug: Optional[bool] = None,
++        request_timeout: Optional[Union[int, float, Tuple[Optional[Union[int, float]], Optional[Union[int, float]]]]] = None,
+     ) -> None:
+         """Constructor
+         """
+@@ -355,6 +356,9 @@ conf = client.Configuration(
+         self.retries = retries
+         """Retry configuration
+         """
++        self.request_timeout = request_timeout
++        """Default request timeout for API calls (seconds or (connect, read) tuple).
++        """
+         self.client_go_retries = False
+         """Enable Kubernetes client-go-compatible retry semantics.
+ 

@@ -401,3 +401,21 @@ class GeneratedAsyncApiTest(IsolatedAsyncioTestCase):
             'resource_version',
             inspect.signature(V1ObjectMeta).parameters,
         )
+
+    async def test_default_request_timeout_used_and_overridable(self):
+        self.configuration.request_timeout = 15
+        seen_timeouts = []
+        original_request = self.api_client.rest_client.request
+
+        async def recording_request(*args, **kwargs):
+            seen_timeouts.append(kwargs.get('_request_timeout'))
+            return await original_request(*args, **kwargs)
+
+        self.api_client.rest_client.request = recording_request
+        try:
+            await CoreV1Api(self.api_client).list_namespace()
+            await CoreV1Api(self.api_client).list_namespace(_request_timeout=3)
+        finally:
+            self.api_client.rest_client.request = original_request
+
+        self.assertEqual([15, 3], seen_timeouts)
