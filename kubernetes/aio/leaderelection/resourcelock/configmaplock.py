@@ -127,9 +127,7 @@ class ConfigMapLock(BaseLock):
         )
 
         try:
-            await self.api_instance.create_namespaced_config_map(
-                namespace, body, pretty=True
-            )
+            await self.api_instance.create_namespaced_config_map(namespace, body)
             return True
         except ApiException:
             logger.exception("Failed to create lock")
