@@ -106,25 +106,31 @@ class LeaderElection:
         )
 
         retry_period = self.election_config.retry_period
-        renew_deadline = self.election_config.renew_deadline * 1000
+        renew_deadline = self.election_config.renew_deadline
+
+        async def renew() -> None:
+            while not await self.try_acquire_or_renew():
+                await asyncio.sleep(retry_period)
 
         while True:
-            timeout = int(time.time() * 1000) + renew_deadline
-            succeeded = False
+            # The deadline also cancels a renew request that is still in
+            # flight, so a request that never returns cannot keep this
+            # candidate leading indefinitely. asyncio.wait() is used because
+            # asyncio.wait_for() can swallow a cancellation of this task on
+            # Python 3.10 and 3.11.
+            renew_task = asyncio.create_task(renew())
+            try:
+                done, _ = await asyncio.wait({renew_task}, timeout=renew_deadline)
+            finally:
+                if not renew_task.done():
+                    renew_task.cancel()
+                    await asyncio.wait({renew_task})
+            if not done:
+                # failed to renew, return
+                return
 
-            while int(time.time() * 1000) < timeout:
-                succeeded = await self.try_acquire_or_renew()
-
-                if succeeded:
-                    break
-                await asyncio.sleep(retry_period)
-
-            if succeeded:
-                await asyncio.sleep(retry_period)
-                continue
-
-            # failed to renew, return
-            return
+            renew_task.result()
+            await asyncio.sleep(retry_period)
 
     async def try_acquire_or_renew(self) -> bool:
         now_timestamp = time.time()
