@@ -211,6 +211,12 @@ class Watch:
                              the func's doc string. If it cannot be determined,
                              'object' value will be the same as 'raw_object'.
 
+                   BOOKMARK events are yielded like other watch events. Their
+                   'object' and 'raw_object' values remain dictionaries because
+                   a bookmark can contain only resource metadata. The watcher
+                   updates its resource_version from the bookmark so reconnects
+                   continue from the latest observed position.
+
         Example:
             v1 = kubernetes.client.CoreV1Api()
             watch = kubernetes.watch.Watch()
