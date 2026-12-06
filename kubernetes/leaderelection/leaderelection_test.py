@@ -198,14 +198,11 @@ class LeaderElectionTest(unittest.TestCase):
 
     def test_onstarted_leading_runs_in_daemon_thread(self):
         captured = {}
-        real_thread = threading.Thread
-
-        def record_thread(*args, **kwargs):
-            thread = real_thread(*args, **kwargs)
-            captured["daemon"] = thread.daemon
-            return thread
-
         started = threading.Event()
+
+        def on_started_leading():
+            captured["daemon"] = threading.current_thread().daemon
+            started.set()
 
         mock_lock = MockResourceLock("mock", "mock_namespace", "mock", thread_lock,
                                      lambda: None, lambda: None, lambda: None, None)
@@ -213,11 +210,10 @@ class LeaderElectionTest(unittest.TestCase):
 
         config = electionconfig.Config(lock=mock_lock, lease_duration=2,
                                        renew_deadline=1.5, retry_period=1,
-                                       onstarted_leading=started.set,
+                                       onstarted_leading=on_started_leading,
                                        onstopped_leading=lambda: None)
 
-        with patch.object(leaderelection.threading, "Thread", new=record_thread):
-            leaderelection.LeaderElection(config).run()
+        leaderelection.LeaderElection(config).run()
 
         self.assertTrue(started.wait(1), "onstarted_leading callback did not run")
         self.assertIn("daemon", captured)
@@ -248,6 +244,82 @@ class LeaderElectionTest(unittest.TestCase):
 
         self.assertTrue(stopped.wait(10),
                         "onstopped_leading was not called after onstarted_leading raised")
+
+    """Expected behavior: a renew request that never gets a reply must not keep
+    the candidate leading. When the second renewal hangs, run() stops leading
+    retry_period + renew_deadline (2.5s) after the last write, before that
+    lease (4s) expires, and returns while the request is still hanging. The
+    hung request runs in a daemon thread, so it cannot keep the process up."""
+    def test_stops_leading_when_renew_request_hangs(self):
+        stopped = threading.Event()
+        lock = HangingRenewLock(answers=1)
+        election = make_election(lock, stopped.set)
+        runner = threading.Thread(target=election.run, daemon=True)
+        runner.start()
+
+        try:
+            self.assertTrue(stopped.wait(10), "leader did not stop leading")
+            self.assertLess(time.monotonic() - lock.written_at, 4)
+            runner.join(1)
+            self.assertFalse(runner.is_alive(), "run() did not return")
+            self.assertTrue(lock.daemon)
+        finally:
+            lock.released.set()
+
+    """Expected behavior: a renew request left hanging by an election that
+    stopped leading must finish before a new election on the same lock sends
+    any request, so the two never race on the lock."""
+    def test_acquire_waits_for_hanging_renew_request(self):
+        stopped = threading.Event()
+        lock = HangingRenewLock()
+        first = make_election(lock, stopped.set)
+        threading.Thread(target=first.run, daemon=True).start()
+        election = make_election(lock)
+        acquired = []
+
+        try:
+            self.assertTrue(stopped.wait(10), "leader did not stop leading")
+            follower = threading.Thread(
+                target=lambda: acquired.append(election.acquire()),
+                daemon=True)
+            follower.start()
+            follower.join(0.5)
+        finally:
+            lock.released.set()
+        follower.join(10)
+
+        self.assertEqual([True], acquired)
+        self.assertEqual(1, lock.max_in_flight)
+
+    """Expected behavior, unchanged: an error raised by the lock while
+    renewing still propagates out of run()."""
+    def test_run_raises_renew_error(self):
+        lock = HangingRenewLock(error=ConnectionError("connection reset"))
+        election = make_election(lock)
+        raised = []
+
+        def run():
+            try:
+                election.run()
+            except ConnectionError as e:
+                raised.append(e)
+
+        runner = threading.Thread(target=run, daemon=True)
+        runner.start()
+        runner.join(10)
+
+        self.assertEqual([lock.error], raised)
+
+    """Expected behavior: if a renew thread cannot be started, the error is
+    raised and a later election on the same lock is not blocked by it."""
+    def test_acquire_after_renew_thread_fails_to_start(self):
+        lock = RecordingLock("candidate", None)
+        error = RuntimeError("can't start new thread")
+        with patch.object(threading.Thread, "start", side_effect=error):
+            with self.assertRaises(RuntimeError):
+                make_election(lock).try_renew(time.time() + 1)
+
+        self.assertTrue(make_election(lock).acquire())
 
     def assert_history(self, history, expected):
         self.assertIsNotNone(expected)
@@ -416,10 +488,50 @@ class RecordingLock:
         return True
 
 
-def make_election(lock):
+class HangingRenewLock(RecordingLock):
+    """Creates the lock on request, answers the given number of gets, then
+    raises error or blocks each get until released."""
+    def __init__(self, answers=0, error=None):
+        super().__init__("candidate", None)
+        self.written_at = None
+        self.answers = answers
+        self.error = error
+        self.daemon = None
+        self.released = threading.Event()
+        self.in_flight = 0
+        self.max_in_flight = 0
+        self.counter = threading.Lock()
+
+    def get(self, name, namespace):
+        if self.record is None:
+            return super().get(name, namespace)
+        if self.error is not None:
+            raise self.error
+        if self.answers > 0:
+            self.answers -= 1
+            return True, self.record
+        self.daemon = threading.current_thread().daemon
+        with self.counter:
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        self.released.wait()
+        with self.counter:
+            self.in_flight -= 1
+        return True, self.record
+
+    def create(self, name, namespace, election_record):
+        return self.update(name, namespace, election_record)
+
+    def update(self, name, namespace, updated_record):
+        self.record = updated_record
+        self.written_at = time.monotonic()
+        return True
+
+
+def make_election(lock, onstopped_leading=lambda: None):
     config = electionconfig.Config(
-        lock=lock, lease_duration=4, renew_deadline=3, retry_period=1,
-        onstarted_leading=lambda: None, onstopped_leading=lambda: None)
+        lock=lock, lease_duration=4, renew_deadline=1.5, retry_period=1,
+        onstarted_leading=lambda: None, onstopped_leading=onstopped_leading)
     return leaderelection.LeaderElection(config)
 
 
