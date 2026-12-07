@@ -90,7 +90,9 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
         raise ValueError("Invalid quantity: {}".format(quantity)) from exc
 
 
-def format_quantity(quantity_value, suffix, quantize=None) -> str:
+def format_quantity(
+    quantity_value: Decimal | int, suffix: str, quantize: Decimal | None = None
+) -> str:
     """
     Takes a decimal and produces a string value in kubernetes' canonical quantity form,
     like "200Mi".Users can specify an additional decimal number to quantize the output.

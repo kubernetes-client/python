@@ -113,7 +113,7 @@ def create_from_directory(
 def create_from_yaml(
     k8s_client: ApiClient,
     yaml_file: str | os.PathLike[str] | None = None,
-    yaml_objects: list[dict[str, Any]] | None = None,
+    yaml_objects: Iterable[dict[str, Any]] | None = None,
     verbose: bool = False,
     namespace: str = "default",
     apply: bool = False,
@@ -125,7 +125,7 @@ def create_from_yaml(
     Input:
     yaml_file: string. Contains the path to yaml file.
     k8s_client: an ApiClient object, initialized with the client args.
-    yaml_objects: List[dict]. Optional list of YAML objects; used instead
+    yaml_objects: Iterable[dict]. Optional iterable of YAML objects; used instead
         of reading the `yaml_file`. Default is None.
     verbose: If True, print confirmation from the create action.
         Default is False.
@@ -183,8 +183,7 @@ def create_from_yaml(
             yaml_implicit_resolvers.pop("=")
 
     if yaml_objects:
-        yml_document_all: Iterable[dict[str, Any]] = yaml_objects
-        return create_with(yml_document_all)
+        return create_with(yaml_objects)
     elif yaml_file:
         with open(os.path.abspath(yaml_file)) as f:
             yml_document_all = yaml.load_all(f, Loader=Loader)
