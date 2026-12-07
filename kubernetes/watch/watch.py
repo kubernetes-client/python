@@ -17,11 +17,10 @@ import inspect
 import json
 import pydoc
 from collections.abc import Callable, Iterator
-from typing import Any, Generic, Literal, ParamSpec, Protocol, TypeVar
+from typing import Any, Generic, Literal, ParamSpec, Protocol, TypeVar, overload
 from typing_extensions import TypedDict, NotRequired
 
 from kubernetes import client
-from kubernetes.client import rest
 
 PYDOC_RETURN_LABEL = ":rtype:"
 PYDOC_FOLLOW_PARAM = ":param follow:"
@@ -97,6 +96,7 @@ def iter_resp_lines(resp, *, yield_unterminated_line=False):
     if yield_unterminated_line and buffer:
         yield buffer.decode("utf-8", errors="replace")
 
+
 class ListResponse(Protocol[_T]):
     items: list[_T]
 
@@ -113,7 +113,8 @@ class Watch:
         self._raw_return_type = return_type
         self._stop = False
         self._api_client = client.ApiClient()
-        self.resource_version: object | None = None
+        self.resource_version: str | int | None = None
+        self._resp: Any = None
 
     def stop(self) -> None:
         self._stop = True
@@ -146,7 +147,7 @@ class Watch:
             return getattr(client.models, item_type_name)
         return return_type
 
-    def get_watch_argument_name(self, func) -> Literal['follow'] | Literal['watch']:
+    def get_watch_argument_name(self, func) -> Literal['follow', 'watch']:
         if (
             'follow' in inspect.signature(func).parameters
             or PYDOC_FOLLOW_PARAM in (pydoc.getdoc(func) or '')
@@ -206,9 +207,42 @@ class Watch:
         except json.JSONDecodeError:
             return None
 
+    @overload
     def stream(
-        self, func: Callable[_P, ListResponse[_T]], *args: _P.args, **kwargs: _P.kwargs
-    ) -> Iterator[WatchEvent[_T] | str]:
+        self,
+        func: Callable[_P, ListResponse[_T]],
+        *args: _P.args,
+        **kwargs: _P.kwargs,
+    ) -> Iterator[WatchEvent[_T]]: ...
+
+    @overload
+    def stream(
+        self,
+        func: Callable[..., ListResponse[_T]],
+        *args: Any,
+        deserialize: Literal[False],
+        **kwargs: Any,
+    ) -> Iterator[dict[str, Any]]: ...
+
+    @overload
+    def stream(
+        self,
+        func: Callable[_P, str],
+        *args: _P.args,
+        **kwargs: _P.kwargs,
+    ) -> Iterator[str]: ...
+
+    @overload
+    def stream(
+        self,
+        func: Callable[..., Any],
+        *args: Any,
+        **kwargs: Any,
+    ) -> Iterator[Any]: ...
+
+    def stream(
+        self, func: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> Iterator[Any]:
         """Watch an API resource and stream the result back via a generator.
 
         Note that watching an API resource can expire. The method tries to
@@ -257,7 +291,7 @@ class Watch:
         deserialize = kwargs.pop('deserialize', True)
         while True:
             resp = func(*args, **kwargs)
-            self._resp: ListResponse[_T] | None = resp
+            self._resp = resp
             try:
                 # stop() may have been called while the request was in
                 # flight. Keep this check after storing self._resp: stop()
@@ -313,10 +347,7 @@ class Watch:
                         break
             finally:
                 resp.close()
-                resp.release_conn()  # type: ignore[attr-defined]
-                # release_conn() is defined in rest.RESTResponseType, but not rest.RESTResponse
-                # and the definitions of RESTResponse.data RESTResponseType.data differ
-                # so we can't multiply inherit from them.
+                resp.release_conn()
                 self._resp = None
                 if self.resource_version is not None:
                     kwargs['resource_version'] = self.resource_version
