@@ -43,3 +43,22 @@ index 0564e4f..3b2cb69 100644
          self.client_go_retries = False
          """Enable Kubernetes client-go-compatible retry semantics.
  
+diff --git a/kubernetes/aio/client/rest.py b/kubernetes/aio/client/rest.py
+index 14154cc..c016053 100644
+--- a/kubernetes/aio/client/rest.py
++++ b/kubernetes/aio/client/rest.py
+@@ -206,7 +206,13 @@ class RESTClientObject:
+         post_params = post_params or {}
+         headers = CIMultiDict(headers or {})
+         # url already contains the URL query string
+-        timeout = _request_timeout or 5 * 60
++        if isinstance(_request_timeout, tuple) and len(_request_timeout) == 2:
++            timeout = aiohttp.ClientTimeout(
++                connect=_request_timeout[0],
++                sock_read=_request_timeout[1],
++            )
++        else:
++            timeout = _request_timeout or 5 * 60
+ 
+         if 'Content-Type' not in headers:
+             headers['Content-Type'] = 'application/json'
