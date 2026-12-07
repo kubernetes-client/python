@@ -23,6 +23,7 @@ import os
 import pathlib
 import platform
 import tempfile
+from typing import Any
 
 import yaml
 
@@ -586,7 +587,9 @@ def _get_kube_config_loader_for_yaml_file(
         **kwargs)
 
 
-def list_kube_config_contexts(config_file=None):
+def list_kube_config_contexts(
+        config_file: str | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
 
     if config_file is None:
         config_file = os.path.expanduser(KUBE_CONFIG_DEFAULT_LOCATION)
@@ -595,10 +598,13 @@ def list_kube_config_contexts(config_file=None):
     return loader.list_contexts(), loader.current_context
 
 
-async def load_kube_config(config_file=None, context=None,
-                           client_configuration=None,
-                           persist_config=True,
-                           temp_file_path=None):
+async def load_kube_config(
+        config_file: str | None = None,
+        context: str | None = None,
+        client_configuration: Configuration | None = None,
+        persist_config: bool = True,
+        temp_file_path: str | os.PathLike[str] | None = None,
+) -> KubeConfigLoader:
     """Loads authentication and cluster information from kube-config file
     and stores them in kubernetes.client.configuration.
 
@@ -630,9 +636,12 @@ async def load_kube_config(config_file=None, context=None,
     return loader
 
 
-async def load_kube_config_from_dict(config_dict, context=None,
-                                     client_configuration=None,
-                                     temp_file_path=None):
+async def load_kube_config_from_dict(
+        config_dict: dict[str, Any] | None,
+        context: str | None = None,
+        client_configuration: Configuration | None = None,
+        temp_file_path: str | os.PathLike[str] | None = None,
+) -> KubeConfigLoader:
     """Loads authentication and cluster information from config_dict
     and stores them in kubernetes.client.configuration.
 
@@ -661,7 +670,10 @@ async def load_kube_config_from_dict(config_dict, context=None,
     return loader
 
 
-async def refresh_token(loader, client_configuration=None, interval=60):
+async def refresh_token(
+        loader: KubeConfigLoader,
+        client_configuration: Configuration | None = None,
+        interval: float = 60) -> None:
     """Refresh token if necessary, updates the token in client configurarion
 
     :param loader: KubeConfigLoader returned by load_kube_config
@@ -686,8 +698,11 @@ async def refresh_token(loader, client_configuration=None, interval=60):
             client_configuration.api_key['BearerToken'] = loader.token
 
 
-async def new_client_from_config(config_file=None, context=None, persist_config=True,
-                                 temp_file_path=None):
+async def new_client_from_config(
+        config_file: str | None = None,
+        context: str | None = None,
+        persist_config: bool = True,
+        temp_file_path: str | os.PathLike[str] | None = None) -> ApiClient:
     """Loads configuration the same as load_kube_config but returns an ApiClient
     to be used with any API object. This will allow the caller to concurrently
     talk with multiple clusters."""
@@ -701,8 +716,10 @@ async def new_client_from_config(config_file=None, context=None, persist_config=
     return ApiClient(configuration=client_config)
 
 
-async def new_client_from_config_dict(config_dict=None, context=None,
-                                      temp_file_path=None):
+async def new_client_from_config_dict(
+        config_dict: dict[str, Any] | None = None,
+        context: str | None = None,
+        temp_file_path: str | os.PathLike[str] | None = None) -> ApiClient:
     """Loads configuration the same as load_kube_config_dict but returns an ApiClient
     to be used with any API object. This will allow the caller to concurrently
     talk with multiple clusters."""
