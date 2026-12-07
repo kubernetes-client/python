@@ -317,7 +317,7 @@ class LeaderElectionTest(unittest.TestCase):
         error = RuntimeError("can't start new thread")
         with patch.object(threading.Thread, "start", side_effect=error):
             with self.assertRaises(RuntimeError):
-                make_election(lock).try_renew(time.time() + 1)
+                make_election(lock).try_renew(time.monotonic() + 1)
 
         self.assertTrue(make_election(lock).acquire())
 

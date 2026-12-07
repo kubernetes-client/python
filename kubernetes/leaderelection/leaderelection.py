@@ -111,10 +111,10 @@ class LeaderElection:
             if leading_failed is not None and leading_failed.is_set():
                 return
 
-            deadline = time.time() + renew_deadline
+            deadline = time.monotonic() + renew_deadline
             succeeded = False
 
-            while time.time() < deadline:
+            while time.monotonic() < deadline:
                 succeeded = self.try_renew(deadline)
 
                 # The attempt is still running at the deadline. Stop leading
@@ -124,7 +124,8 @@ class LeaderElection:
                     return
                 if succeeded:
                     break
-                time.sleep(max(min(retry_period, deadline - time.time()), 0))
+                remaining = deadline - time.monotonic()
+                time.sleep(max(min(retry_period, remaining), 0))
 
             if succeeded:
                 time.sleep(retry_period)
@@ -138,7 +139,8 @@ class LeaderElection:
         # request timeout by default. Run the attempt in its own thread and
         # wait for it only until the renew deadline, so a hung request cannot
         # keep this candidate leading past it.
-        # Returns None if the attempt is still running at the deadline.
+        # deadline is a time.monotonic() value. Returns None if the attempt is
+        # still running at the deadline.
         key = id(self.election_config.lock)
         outcome = []
 
@@ -158,7 +160,7 @@ class LeaderElection:
         except BaseException:
             _renew_attempts.pop(key, None)
             raise
-        thread.join(max(deadline - time.time(), 0))
+        thread.join(max(deadline - time.monotonic(), 0))
 
         if thread.is_alive():
             return None
