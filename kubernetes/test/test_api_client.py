@@ -86,6 +86,34 @@ class TestApiClient(unittest.TestCase):
 
         self.assertNotIn('retries', rest_client.pool_manager.request.call_args.kwargs)
 
+    def test_default_request_timeout_used_when_unset(self):
+        config = Configuration(proxy='', no_proxy='', request_timeout=(2, 5))
+        client = kubernetes.client.ApiClient(configuration=config)
+        client.rest_client.request = mock.Mock(
+            return_value=urllib3.HTTPResponse(body=b'{}', status=200, reason='OK'),
+        )
+
+        client.call_api('GET', 'http://example.test/api/v1/namespaces')
+
+        self.assertEqual(
+            (2, 5),
+            client.rest_client.request.call_args.kwargs['_request_timeout'],
+        )
+
+    def test_explicit_request_timeout_overrides_configuration(self):
+        config = Configuration(proxy='', no_proxy='', request_timeout=10)
+        client = kubernetes.client.ApiClient(configuration=config)
+        client.rest_client.request = mock.Mock(
+            return_value=urllib3.HTTPResponse(body=b'{}', status=200, reason='OK'),
+        )
+
+        client.call_api('GET', 'http://example.test/api/v1/namespaces', _request_timeout=0)
+
+        self.assertEqual(
+            0,
+            client.rest_client.request.call_args.kwargs['_request_timeout'],
+        )
+
 
 class TestConfigurationAuthSettings(unittest.TestCase):
     """Regression tests for Configuration.auth_settings() bearer-token lookup.

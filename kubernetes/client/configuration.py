@@ -17,7 +17,7 @@ from logging import FileHandler
 import multiprocessing
 import ssl
 import sys
-from typing import Any, ClassVar, Dict, List, Literal, Optional, TypedDict, Union
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, TypedDict, Union
 from urllib.parse import urlparse
 from urllib.request import getproxies
 from typing_extensions import NotRequired, Self
@@ -238,6 +238,7 @@ conf = client.Configuration(
         date_format: str="%Y-%m-%d",
         *,
         debug: Optional[bool] = None,
+        request_timeout: Optional[Union[int, float, Tuple[Optional[Union[int, float]], Optional[Union[int, float]]]]] = None,
     ) -> None:
         """Constructor
         """
@@ -364,6 +365,9 @@ conf = client.Configuration(
         """
         self.retries = retries
         """Retry configuration
+        """
+        self.request_timeout = request_timeout
+        """Default request timeout for API calls (seconds or (connect, read) tuple).
         """
         self.client_go_retries = False
         """Enable Kubernetes client-go-compatible retry semantics.
