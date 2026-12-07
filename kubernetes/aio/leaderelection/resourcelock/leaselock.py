@@ -72,9 +72,7 @@ class LeaseLock(BaseLock):
         )
 
         try:
-            await self.api_instance.create_namespaced_lease(
-                namespace, body, pretty=True
-            )
+            await self.api_instance.create_namespaced_lease(namespace, body)
             return True
         except ApiException:
             logger.exception("Failed to create lock")
