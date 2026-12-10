@@ -57,7 +57,9 @@ If you have several commits in a pull request and have been asked to squash your
 
 ### Windows Developers
 
-The symbolic links contained in this repo do not work for Windows operating systems. If you are a Windows developer, please run the [fix](scripts/windows-setup-fix.bat) inside the scripts folder or manually copy the content of the [kubernetes/base](https://github.com/kubernetes-client/python-base) folder into the [kubernetes](kubernetes) folder.
+The shared helpers in `kubernetes/base` are imported by both clients and do not
+require symbolic links or copying files on Windows. If `python` is not available
+on your PATH, use the Windows Python launcher, `py`, in the commands below.
 
 ### Writing Tests
 
@@ -77,6 +79,9 @@ If you write a new end to end (e2e) test, or change behaviors that affect e2e te
 
 1. Acquire a local cluster. [Minikube](https://github.com/kubernetes/minikube) is a good choice for Windows and Linux developers. Alternatively if you are on Linux, you can clone the [kubernetes](https://github.com/kubernetes/kubernetes) repo and run [install-etcd.sh](https://github.com/kubernetes/kubernetes/blob/master/hack/install-etcd.sh) and then [local-up-cluster.sh](https://github.com/kubernetes/kubernetes/blob/master/hack/local-up-cluster.sh) to get a local cluster up and running.
 
-2. Run the unit tests. In the root directory of the main repo, run ```python -m unittest discover```.
+2. Run the unit tests. In the root directory of the main repo, run
+   ```python -m pytest --ignore=kubernetes/e2e_test --ignore=kubernetes/aio/e2e_test```.
+   These unit tests do not require a cluster; the cluster setup in step 1 is only
+   needed for end to end tests.
 
 3. Check the test results and make corresponding fixes.

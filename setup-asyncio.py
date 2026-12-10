@@ -46,6 +46,7 @@ setup(
     python_requires=">=3.10",
     tests_require=TESTS_REQUIRES,
     packages=[
+        'kubernetes.base',
         'kubernetes.aio',
         'kubernetes.aio.config',
         'kubernetes.aio.utils',
