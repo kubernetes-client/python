@@ -222,7 +222,8 @@ class WSClientMultiFrameReadTest(unittest.TestCase):
 
     def test_update_consumes_all_immediately_available_frames(self):
         """Verify update() drains every frame that is already readable"""
-        with patch('select.poll') as mock_poll, \
+        with patch('select.POLLIN', 1, create=True), \
+             patch('select.poll', create=True) as mock_poll, \
              patch('select.select') as mock_select:
             # The socket reports readable twice, then has no more data.
             mock_poll.return_value.poll.side_effect = [
@@ -251,7 +252,8 @@ class WSClientMultiFrameReadTest(unittest.TestCase):
 
     def test_update_stops_draining_on_close_frame(self):
         """Verify the drain loop terminates when a close frame arrives"""
-        with patch('select.poll') as mock_poll, \
+        with patch('select.POLLIN', 1, create=True), \
+             patch('select.poll', create=True) as mock_poll, \
              patch('select.select') as mock_select:
             # The socket always reports readable.
             mock_poll.return_value.poll.return_value = [(10, select.POLLIN)]
@@ -530,7 +532,8 @@ class WSClientProtocolTest(unittest.TestCase):
     def test_update_ignores_close_signal_v4(self):
         """Verify update treats 0xFF as regular data (or ignores signal interpretation) when v4"""
         with patch.object(ws_client_module, 'create_websocket') as mock_create, \
-            patch('select.poll') as mock_poll, \
+            patch('select.POLLIN', 1, create=True), \
+            patch('select.poll', create=True) as mock_poll, \
             patch('select.select') as mock_select:
 
             mock_ws = MagicMock()
@@ -634,7 +637,8 @@ class WSClientProtocolTest(unittest.TestCase):
     def test_peek_channel_closed_with_leftover_data(self):
         """Verify peek_channel allows peeking leftover data and then short-circuits after draining"""
         with patch.object(ws_client_module, 'create_websocket') as mock_create, \
-             patch('select.poll') as mock_poll:
+             patch('select.POLLIN', 1, create=True), \
+             patch('select.poll', create=True) as mock_poll:
             mock_poll.return_value.poll.return_value = []
             mock_ws = MagicMock()
             mock_ws.subprotocol = V5_CHANNEL_PROTOCOL
@@ -669,7 +673,8 @@ class WSClientProtocolTest(unittest.TestCase):
     def test_update_infinite_timeout_polls_without_overflow(self):
         """Verify update maps an infinite (default) timeout to a blocking poll instead of overflowing"""
         with patch.object(ws_client_module, 'create_websocket') as mock_create, \
-             patch('select.poll') as mock_poll:
+             patch('select.POLLIN', 1, create=True), \
+             patch('select.poll', create=True) as mock_poll:
             mock_poll.return_value.poll.return_value = []
             mock_ws = MagicMock()
             mock_ws.subprotocol = V5_CHANNEL_PROTOCOL
@@ -681,6 +686,21 @@ class WSClientProtocolTest(unittest.TestCase):
             client.update(timeout=float("inf"))
 
             mock_poll.return_value.poll.assert_called_once_with(None)
+
+    def test_update_infinite_timeout_without_poll(self):
+        with patch.object(ws_client_module, 'create_websocket') as mock_create, \
+             patch.object(ws_client_module, 'select', spec=['select']) as mock_select:
+            mock_ws = MagicMock()
+            mock_ws.connected = True
+            mock_ws.subprotocol = V5_CHANNEL_PROTOCOL
+            mock_create.return_value = mock_ws
+            mock_select.select.return_value = ([], [], [])
+
+            client = WSClient(self.config_mock, "ws://test", headers=None, capture_all=True)
+            client.update(timeout=float("inf"))
+
+            mock_select.select.assert_called_once_with((mock_ws.sock,), (), (), None)
+            mock_ws.recv_data_frame.assert_not_called()
 
     def test_readline_channel_returns_empty_string_on_expired_timeout(self):
         """Verify readline_channel returns '' (not None) when a finite timeout expires"""
@@ -736,7 +756,8 @@ class WSClientUpdateTest(unittest.TestCase):
         SSL sockets decrypt a whole TLS record at a time, so frames that
         share a TLS record with a previously read frame sit decrypted in
         the SSLSocket's buffer where select()/poll() cannot see them."""
-        with patch('select.poll') as mock_poll, \
+        with patch('select.POLLIN', 1, create=True), \
+             patch('select.poll', create=True) as mock_poll, \
              patch('select.select') as mock_select:
             # Nothing is readable on the underlying socket.
             mock_poll.return_value.poll.return_value = []
@@ -760,7 +781,8 @@ class WSClientUpdateTest(unittest.TestCase):
     def test_update_polls_when_no_ssl_data_pending(self):
         """Verify update falls back to poll/select when the SSL socket has no
         buffered data"""
-        with patch('select.poll') as mock_poll, \
+        with patch('select.POLLIN', 1, create=True), \
+             patch('select.poll', create=True) as mock_poll, \
              patch('select.select') as mock_select:
             mock_poll.return_value.poll.return_value = []
             mock_select.return_value = ([], [], [])
