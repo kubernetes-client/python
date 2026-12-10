@@ -3,16 +3,55 @@
 
 import unittest
 from unittest import mock
+from types import SimpleNamespace
 import weakref
 
 import kubernetes
 from kubernetes.aio.client.configuration import Configuration as AsyncConfiguration
 from kubernetes.client.configuration import Configuration
-from kubernetes.client.rest import RESTClientObject
+from kubernetes.client.exceptions import ApiException
+from kubernetes.client.rest import RESTClientObject, RESTResponse
 import urllib3
 
 
 class TestApiClient(unittest.TestCase):
+    def test_response_headers_and_exception_without_getheaders(self):
+        headers = urllib3.HTTPHeaderDict({'X-Request-Id': 'example'})
+        raw_response = SimpleNamespace(
+            status=400, reason='Bad Request', data=b'failure', headers=headers,
+        )
+        response = RESTResponse(raw_response)
+        response.read()
+
+        self.assertIs(response.headers, headers)
+        error = ApiException(http_resp=response)
+        self.assertEqual(400, error.status)
+        self.assertEqual('failure', error.body)
+        self.assertIs(error.headers, headers)
+
+    def test_retry_after_response_without_getheaders(self):
+        for content_length, should_read in (
+            ('10', True), ('invalid', True), (None, True), ('2049', False),
+        ):
+            with self.subTest(content_length=content_length):
+                headers = {'Retry-After': '1'}
+                if content_length is not None:
+                    headers['Content-Length'] = content_length
+                response = SimpleNamespace(
+                    status=429, reason='Too Many Requests', headers=headers,
+                    read=mock.Mock(), close=mock.Mock(),
+                )
+
+                with self.assertRaises(ApiException) as raised:
+                    RESTClientObject._raise_retry_after_response(response)
+
+                self.assertIs(raised.exception.headers, headers)
+                if should_read:
+                    response.read.assert_called_once_with(2048)
+                else:
+                    response.read.assert_not_called()
+                response.close.assert_called_once_with()
+
     def test_context_manager_closes_threadpool(self):
         with kubernetes.client.ApiClient() as client:
             pool = weakref.ref(client.pool)

@@ -118,7 +118,7 @@ diff --git a/kubernetes/client/rest.py b/kubernetes/client/rest.py
 +    @staticmethod
 +    def _retry_after_error(response):
 +        error = ApiException(status=response.status, reason=response.reason)
-+        error.headers = response.getheaders()
++        error.headers = response.headers
 +        return error
 +
 +    @classmethod
@@ -133,7 +133,7 @@ diff --git a/kubernetes/client/rest.py b/kubernetes/client/rest.py
 +    def _read_and_close_retry_response(response):
 +        try:
 +            try:
-+                content_length = int(response.getheaders().get(
++                content_length = int(response.headers.get(
 +                    'Content-Length', '-1'))
 +            except (TypeError, ValueError):
 +                content_length = -1

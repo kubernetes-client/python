@@ -733,6 +733,7 @@ class GeneratedApiTest(unittest.TestCase):
     def test_watch_raises_generated_api_http_errors(self):
         self.server.response_body = b'{"message": "missing"}'
         self.server.response_status = 404
+        self.server.response_headers = {'X-Request-Id': 'example'}
 
         with self.assertRaises(NotFoundException) as raised:
             list(Watch().stream(
@@ -742,6 +743,7 @@ class GeneratedApiTest(unittest.TestCase):
 
         self.assertEqual(404, raised.exception.status)
         self.assertIn('missing', raised.exception.body)
+        self.assertEqual('example', raised.exception.headers['X-Request-Id'])
 
 
 if __name__ == '__main__':
