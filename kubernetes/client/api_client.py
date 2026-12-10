@@ -166,7 +166,7 @@ class ApiClient:
             return (
                 api_response.data,
                 api_response.status_code,
-                response_data.getheaders(),
+                response_data.headers,
             )
 
         if async_req:

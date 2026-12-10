@@ -115,10 +115,6 @@ class RESTResponse(io.IOBase):
         """Returns a dictionary of response headers."""
         return self.response.headers
 
-    def getheaders(self):
-        """Returns a dictionary of the response headers; use ``headers`` instead."""
-        return self.response.headers
-
     def getheader(self, name, default=None):
         """Returns a given response header; use ``headers.get()`` instead."""
         return self.response.headers.get(name, default)
@@ -408,7 +404,7 @@ class RESTClientObject:
     @staticmethod
     def _retry_after_error(response):
         error = ApiException(status=response.status, reason=response.reason)
-        error.headers = response.getheaders()
+        error.headers = response.headers
         return error
 
     @classmethod
@@ -423,7 +419,7 @@ class RESTClientObject:
     def _read_and_close_retry_response(response):
         try:
             try:
-                content_length = int(response.getheaders().get(
+                content_length = int(response.headers.get(
                     'Content-Length', '-1'))
             except (TypeError, ValueError):
                 content_length = -1
