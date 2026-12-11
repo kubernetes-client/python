@@ -200,13 +200,13 @@ class LeaderElectionTest(IsolatedAsyncioTestCase):
     time.
     Example:
     create record:  0s
+    on try update:  0s
+    on update:  0s
     on try update:  1.5s
-    on update:  zzz s
+    on update:  1.5s
     on try update:  3s
-    on update: zzz s
     on try update:  4.5s
-    on try update:  6s
-    Timeout - Leader Exits"""
+    Timeout at 5s (3s + renew_deadline) - Leader Exits"""
 
     async def test_leader_election_with_renew_deadline(self) -> None:
         election_history = []
@@ -273,6 +273,82 @@ class LeaderElectionTest(IsolatedAsyncioTestCase):
             leadership_history, ["get leadership", "start leading", "stop leading"]
         )
 
+    async def test_leader_stops_at_renew_deadline_when_renew_hangs(self) -> None:
+        """A renew request that never returns is cancelled at the deadline."""
+        loop = asyncio.get_running_loop()
+        renew_started = loop.create_future()
+        renew_cancelled = loop.create_future()
+        leading_cancelled = loop.create_future()
+        leadership_history = []
+
+        async def on_renew():
+            renew_started.set_result(loop.time())
+            try:
+                # The API server never answers.
+                await loop.create_future()
+            except asyncio.CancelledError:
+                renew_cancelled.set_result(None)
+                raise
+
+        async def on_started_leading():
+            leadership_history.append("start leading")
+            try:
+                await loop.create_future()
+            except asyncio.CancelledError:
+                leading_cancelled.set_result(None)
+                raise
+
+        async def on_stopped_leading():
+            leadership_history.append("stop leading")
+
+        config = electionconfig.Config(
+            lock=RenewHookLock(on_renew),
+            lease_duration=2,
+            renew_deadline=1.5,
+            retry_period=1,
+            onstarted_leading=on_started_leading(),
+            onstopped_leading=on_stopped_leading(),
+        )
+
+        await asyncio.wait_for(leaderelection.LeaderElection(config).run(), 10)
+        stopped_at = loop.time()
+        await asyncio.wait_for(leading_cancelled, 1)
+        await asyncio.wait_for(renew_cancelled, 1)
+
+        self.assert_history(leadership_history, ["start leading", "stop leading"])
+        elapsed = stopped_at - renew_started.result()
+        self.assertGreater(elapsed, config.renew_deadline - 0.5)
+        self.assertLess(elapsed, config.lease_duration)
+
+    async def test_cancel_during_successful_renew_stops_run(self) -> None:
+        """Cancelling run() just as a renew succeeds must still cancel run()."""
+        cancel_requested = []
+        run_task = None
+
+        async def on_renew():
+            # The caller cancels run() while this renew succeeds.
+            if not cancel_requested:
+                cancel_requested.append(True)
+                run_task.cancel()
+            return True
+
+        async def on_started_leading():
+            pass
+
+        config = electionconfig.Config(
+            lock=RenewHookLock(on_renew),
+            lease_duration=2,
+            renew_deadline=1.5,
+            retry_period=1,
+            onstarted_leading=on_started_leading(),
+            onstopped_leading=None,
+        )
+
+        run_task = asyncio.create_task(leaderelection.LeaderElection(config).run())
+
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(run_task, 5)
+
     def assert_history(self, history, expected) -> None:
         self.assertIsNotNone(expected)
         self.assertIsNotNone(history)
@@ -284,6 +360,30 @@ class LeaderElectionTest(IsolatedAsyncioTestCase):
                 expected[idx],
                 msg=f"Not equal at index {idx}, expected {expected[idx]}, got {history[idx]}",
             )
+
+
+class RenewHookLock(BaseLock):
+    """Lock that is created on first use and answers renews with on_renew()."""
+
+    def __init__(self, on_renew: Callable) -> None:
+        super().__init__("mock", "mock_namespace", "mock")
+        self.leader_record: list[LeaderElectionRecord] = []
+        self.on_renew = on_renew
+
+    async def get(self, name, namespace):
+        if self.leader_record:
+            return True, self.leader_record[0]
+        ex = ApiException()
+        ex.body = json.dumps({"code": 404}).encode()
+        return False, ex
+
+    async def create(self, name, namespace, election_record):
+        self.leader_record.append(election_record)
+        return True
+
+    async def update(self, name, namespace, updated_record):
+        self.leader_record[0] = updated_record
+        return await self.on_renew()
 
 
 class MockResourceLock(BaseLock):

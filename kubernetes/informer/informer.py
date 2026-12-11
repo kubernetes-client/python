@@ -20,8 +20,12 @@ registered event-handler callbacks.
 """
 
 import logging
+import math
+import random
 import threading
 import time
+
+from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
 from kubernetes.client.exceptions import ApiException
 from kubernetes.watch import Watch
@@ -38,6 +42,37 @@ DELETED = "DELETED"
 BOOKMARK = "BOOKMARK"
 ERROR = "ERROR"
 
+# Delay before reconnecting a failed watch: 0.8s doubling up to 30s, plus up
+# to 100% jitter, so a persistent failure costs at most one request every
+# 30-60s.
+_WATCH_BACKOFF_INITIAL = 0.8
+_WATCH_BACKOFF_MAX = 30.0
+# The backoff starts over when it has not backed off for more than this many
+# seconds, so a failure after a long healthy period starts again from 0.8s.
+_WATCH_BACKOFF_RESET = 120.0
+# Errors raised while reading a watch stream (connection reset or closed,
+# incomplete read, read timeout) that mean the stream closed rather than
+# failed, so the watch is resumed without waiting.
+_WATCH_CLOSED_ERRORS = (ProtocolError, ReadTimeoutError)
+# A stream that closes within this many seconds of the watch request without
+# delivering an event is a failure ("very short watch"), so a server that
+# ends every stream at once does not cause a reconnect loop.
+_VERY_SHORT_WATCH = 1.0
+
+
+def _list_items_and_resource_version(resp):
+    """Return the items and resourceVersion of a list response.
+
+    Supports both generated model objects and the plain dicts returned by
+    CustomObjectsApi list functions.
+    """
+    if isinstance(resp, dict):
+        meta = resp.get("metadata") or {}
+        return resp.get("items") or [], meta.get("resourceVersion")
+    items = getattr(resp, "items", []) or []
+    meta = getattr(resp, "metadata", None)
+    return items, getattr(meta, "resource_version", None)
+
 
 class SharedInformer:
     """Watch a Kubernetes resource and maintain a local cache.
@@ -51,13 +86,20 @@ class SharedInformer:
     ----------
     list_func:
         Bound API method used for the initial list **and** as the watch
-        source.  It must accept a watch keyword argument (e.g.
-        CoreV1Api().list_namespaced_pod).
+        source.  It must accept the same keyword arguments as a generated
+        list function, including watch-only ones such as watch and
+        allow_watch_bookmarks (e.g. CoreV1Api().list_namespaced_pod).
     namespace:
         Kubernetes namespace to watch.  Pass None for cluster-scoped
         or all-namespace list functions.
     resync_period:
-        How often (seconds) to perform a full re-list from the API server.
+        How often (seconds) to perform a full re-list from the API server,
+        counted from the end of the previous list, or from the restart when
+        :meth:`start` resumes after :meth:`stop` without a re-list.  On a
+        healthy watch the resync runs when the watch ends on its server-side
+        timeout, which has whole-second granularity, so it can run up to a
+        second late and a fractional period is effectively rounded up.  After
+        a watch failure it runs once the reconnect backoff wait ends.
         Defaults to 0 which disables periodic resyncs.
     label_selector:
         Optional label selector string forwarded to the API server.
@@ -90,7 +132,13 @@ class SharedInformer:
         self._watch = None
         self._thread = None
         self._stop_event = threading.Event()
-        self._resource_version = None  # most recent RV seen; None forces a full re-list
+        # RV of the last list or processed watch event (an event dropped on
+        # stop is not processed); None forces a full re-list.
+        self._resource_version = None
+        # Guards _synced; notified after each list and by stop() after it
+        # sets _stop_event.
+        self._sync_cond = threading.Condition()
+        self._synced = False
 
     # ---------------------------------------------------------------- #
     # Public API                                                        #
@@ -100,6 +148,40 @@ class SharedInformer:
     def cache(self):
         """The :class:`ObjectCache` maintained by this informer."""
         return self._cache
+
+    def has_synced(self):
+        """Return True once the initial list has been applied.
+
+        The informer is synced when the objects of a full list are in
+        :attr:`cache` and the ADDED, MODIFIED and DELETED handlers for that
+        list have returned.  It stays synced afterwards, including during
+        re-lists, watch failures and after :meth:`stop` and :meth:`start`,
+        since the cache is kept across a restart.
+        """
+        return self._synced
+
+    def wait_for_sync(self, timeout=None):
+        """Block until the informer has synced (see :meth:`has_synced`).
+
+        Returns True once synced.  Returns False when *timeout* seconds pass
+        first, or when the informer is stopped (and not restarted) while
+        waiting.  On a stopped informer it returns the current
+        :meth:`has_synced` without waiting.  When called before
+        :meth:`start`, it waits for the informer to be started and synced.
+
+        Do not call it from an event handler: handlers run on the informer
+        thread, which cannot finish the list while it waits.
+
+        Parameters
+        ----------
+        timeout:
+            Maximum number of seconds to wait.  None (the default) waits until
+            the informer syncs or is stopped.
+        """
+        with self._sync_cond:
+            self._sync_cond.wait_for(
+                lambda: self._synced or self._stop_event.is_set(), timeout)
+            return self._synced
 
     def add_event_handler(self, event_type, handler):
         """Register a callback for a specific event type.
@@ -111,7 +193,8 @@ class SharedInformer:
             :data:`BOOKMARK` or :data:`ERROR`.
         handler:
             Callable invoked with the event object (or the raw exception for
-            ERROR events).
+            ERROR events).  BOOKMARK handlers receive the raw bookmark dict,
+            whose ``metadata.resourceVersion`` is the new resource version.
         """
         if event_type not in self._handlers:
             raise ValueError(
@@ -150,10 +233,25 @@ class SharedInformer:
         self._thread.start()
 
     def stop(self):
-        """Ask the background watch loop to stop and join the thread."""
+        """Ask the background watch loop to stop and join the thread.
+
+        When called from an event handler, it returns without waiting for
+        the thread to exit, and start() has no effect until the thread
+        exits; call stop() from another thread to wait for it.
+        """
+        # Set the event before reading _watch: _run_loop publishes _watch
+        # before re-checking the event.  Read _watch once because the loop
+        # may reset it to None concurrently.
         self._stop_event.set()
-        if self._watch is not None:
-            self._watch.stop()
+        with self._sync_cond:
+            self._sync_cond.notify_all()
+        watch = self._watch
+        if watch is not None:
+            watch.stop()
+        if self._thread is threading.current_thread():
+            # Keep _thread so that start() does not run a second loop
+            # while this one is still exiting.
+            return
         if self._thread is not None:
             self._thread.join()
         self._thread = None
@@ -201,7 +299,7 @@ class SharedInformer:
         """
         kw = self._build_kwargs()
         resp = self._list_func(**kw)
-        items = getattr(resp, "items", []) or []
+        items, rv = _list_items_and_resource_version(resp)
 
         # Build key → item map for incoming items.
         new_items_map = {}
@@ -229,21 +327,39 @@ class SharedInformer:
             else:
                 self._fire(ADDED, item)
 
-        rv = None
-        meta = getattr(resp, "metadata", None)
-        if meta is not None:
-            rv = getattr(meta, "resource_version", None)
         self._resource_version = rv or "0"
+        with self._sync_cond:
+            self._synced = True
+            self._sync_cond.notify_all()
 
     def _run_loop(self):
         """Background loop: list then watch, reconnect on errors.
 
+        After a watch error, including 410 Gone, the loop waits with an
+        exponential backoff before it watches or lists again: the delay
+        starts at 0.8s and doubles up to 30s, each wait adds up to 100%
+        jitter (so at most 60s), and the delay starts over after 2 minutes
+        without a backoff.  A stream that ends or drops (for example a
+        connection reset) is watched again right away unless it closed
+        within a second of the request without an event.
+        Without ``resync_period``, ``Watch.stream`` reconnects a stream that
+        ended normally by itself, so the loop only sees streams that drop.
+
         A full re-list is only performed when ``self._resource_version`` is
         ``None`` (first start or after a 410 Gone response).  On all other
-        reconnects the most recent ``resourceVersion`` is reused so that no
+        reconnects the last processed ``resourceVersion`` is reused so that no
         events are missed and the API server does not need to send a full
         object snapshot.
+
+        A periodic resync is due ``resync_period`` seconds after the last
+        list, or after the loop starts if it resumes without a list.  Watch
+        reconnects do not restart this deadline; a resync that falls due
+        during a backoff wait runs when the wait ends.
         """
+        backoff_duration = _WATCH_BACKOFF_INITIAL
+        last_backoff_at = time.monotonic()
+        resync_period = float(self._resync_period)
+        next_resync = time.monotonic() + resync_period
         while not self._stop_event.is_set():
             # Full re-list only when we have no resource version to resume from.
             if self._resource_version is None:
@@ -254,29 +370,49 @@ class SharedInformer:
                     self._fire(ERROR, exc)
                     self._stop_event.wait(timeout=5)
                     continue
+                next_resync = time.monotonic() + resync_period
 
             # Watch loop
-            last_resync = time.monotonic()
             self._watch = Watch()
+            # stop() may have run during the list above, when there was no
+            # Watch to stop.  Check again after publishing self._watch so
+            # that such a stop() does not open a watch; a stop() that sees
+            # the new Watch relies on Watch.stop().
+            if self._stop_event.is_set():
+                self._watch = None
+                break
             kw = self._build_kwargs()
             kw["resource_version"] = self._resource_version
-            # When a resync period is configured, set a matching server-side
-            # watch timeout so that the stream exits after resync_period seconds
-            # even if no events arrive.  Without this, a quiet period longer
-            # than resync_period would never trigger a resync because the check
-            # below only runs when the generator yields an event.
+            # Ask for BOOKMARK events so that the resource version keeps
+            # advancing while no matching object changes.  Otherwise, once
+            # other changes push that version out of the server's watch
+            # history, a reconnect gets 410 Gone and forces a full re-list.
+            kw["allow_watch_bookmarks"] = True
+            # When a resync period is configured, set a server-side watch
+            # timeout so that the stream ends when the next resync is due even
+            # if no events arrive.  Otherwise the stream never returns to this
+            # loop, because Watch.stream reconnects a closed stream by itself.
+            # Round up so that the stream does not end before the resync is
+            # due.
             if self._resync_period > 0:
-                kw["timeout_seconds"] = max(1, int(self._resync_period))
+                kw["timeout_seconds"] = max(
+                    1, math.ceil(next_resync - time.monotonic()))
+            stream_closed = False
+            got_event = False
+            watch_start = time.monotonic()
             try:
                 for event in self._watch.stream(self._list_func, **kw):
                     if self._stop_event.is_set():
                         break
+                    got_event = True
                     evt_type = event.get("type")
                     obj = event.get("object")
                     # Sync the most recent resource version from the Watch
                     # instance (updated by unmarshal_event before yielding).
-                    # Do this before firing handlers so consumers that wake on
-                    # an event immediately see the advanced resource version.
+                    # Do this after the stop check above, so an event dropped
+                    # on stop() does not advance it, and before firing
+                    # handlers so consumers that wake on an event immediately
+                    # see the advanced resource version.
                     if self._watch is not None and self._watch.resource_version:
                         self._resource_version = self._watch.resource_version
                     if evt_type == ADDED:
@@ -295,6 +431,7 @@ class SharedInformer:
                         self._fire(BOOKMARK, event.get("raw_object", obj))
                     elif evt_type == ERROR:
                         self._fire(ERROR, obj)
+                stream_closed, watch_end = True, time.monotonic()
             except ApiException as exc:
                 if exc.status == 410:
                     # The stored resource version is too old; force a full re-list.
@@ -309,30 +446,45 @@ class SharedInformer:
                     )
                 self._fire(ERROR, exc)
             except Exception as exc:
+                if self._stop_event.is_set():
+                    # An error after stop was requested is not a failure:
+                    # stop() shuts the connection down, so the read fails.
+                    break
+                stream_closed = isinstance(exc, _WATCH_CLOSED_ERRORS)
+                watch_end = time.monotonic()
                 logger.exception("Unexpected error in watch loop; reconnecting")
                 self._fire(ERROR, exc)
             finally:
-                # Capture the most recent resource version seen by the Watch
-                # (updated on every ADDED/MODIFIED/DELETED/BOOKMARK event) so
-                # that the next watch connection can resume without re-listing.
-                # Do not overwrite a None that was set by a 410 handler above.
-                if (
-                    self._resource_version is not None
-                    and self._watch is not None
-                    and self._watch.resource_version
-                ):
-                    self._resource_version = self._watch.resource_version
+                # The resource version is synced per processed event above.
                 self._watch = None
+
+            # Back off after any failure (410 included) and after a very short
+            # watch, but not after a stream that closed.
+            if not self._stop_event.is_set() and (not stream_closed or (
+                    not got_event
+                    and watch_end - watch_start < _VERY_SHORT_WATCH)):
+                now = time.monotonic()
+                if now - last_backoff_at > _WATCH_BACKOFF_RESET:
+                    backoff_duration = _WATCH_BACKOFF_INITIAL
+                last_backoff_at = now
+                delay = backoff_duration + random.random() * backoff_duration
+                backoff_duration = min(
+                    backoff_duration * 2, _WATCH_BACKOFF_MAX)
+                self._stop_event.wait(delay)
 
             # Periodic resync: after the watch stream exits (whether due to the
             # server-side timeout_seconds, a stop request, or an error) check if
             # a resync is due.  This path is what actually fires the resync when
             # the cluster is quiet and no events arrive for resync_period seconds.
+            # When the loop backed off above, the check runs once the wait
+            # ends, so the list request is throttled by the same backoff.  The
+            # wait counts towards the deadline and every list sets a new one,
+            # so periodic resync lists are still at least resync_period apart.
             if (
                 not self._stop_event.is_set()
                 and self._resource_version is not None  # 410 already schedules a re-list
                 and self._resync_period > 0
-                and (time.monotonic() - last_resync) >= self._resync_period
+                and time.monotonic() >= next_resync
             ):
                 logger.debug("Informer resync triggered")
                 try:
@@ -340,3 +492,4 @@ class SharedInformer:
                 except Exception as exc:
                     logger.exception("Error during resync list; continuing")
                     self._fire(ERROR, exc)
+                next_resync = time.monotonic() + resync_period

@@ -15,15 +15,19 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+import certifi
+
 from . import ws_client as ws_client_module
 from .ws_client import get_websocket_url, WSClient, V5_CHANNEL_PROTOCOL, V4_CHANNEL_PROTOCOL, CLOSE_CHANNEL, STDIN_CHANNEL, STDOUT_CHANNEL
 from .ws_client import websocket_proxycare
 from kubernetes.client.configuration import Configuration
+from kubernetes.client.rest import ApiValueError
 import os
 import select
 import socket
 import ssl
 import threading
+import time
 import pytest
 from kubernetes import stream, client, config
 import websocket
@@ -112,7 +116,6 @@ class WSClientTest(unittest.TestCase):
                 ( 'http://proxy.example.com:8080/', 'user:pass', '.example.com',                  'proxy.example.com', 8080, ('user','pass'), ['.example.com']),
                 ( 'http://proxy.example.com:8080/', 'user:pass', 'localhost,.local,.example.com',  'proxy.example.com', 8080, ('user','pass'), ['localhost','.local','.example.com']),
                 ( 'http://proxy.example.com:8080/', 'user:pa:ss:word', None,                       'proxy.example.com', 8080, ('user','pa:ss:word'), None),
-                ( 'http://proxy.example.com:8080/', 'useronly', None,                              'proxy.example.com', 8080, None, None),
                 ]:
             #  input setup
             cfg = Configuration(proxy='', no_proxy='')
@@ -129,6 +132,16 @@ class WSClientTest(unittest.TestCase):
             assert dictval(connect_opts, 'http_proxy_port') == expect_port
             assert dictval(connect_opts, 'http_proxy_auth') == expect_auth
             assert dictval(connect_opts, 'http_no_proxy') == expect_noproxy
+
+    def test_websocket_proxycare_invalid_basic_credentials(self):
+        for proxy_auth in [
+                urllib3.util.make_headers(proxy_basic_auth='useronly')['proxy-authorization'],
+                'Basic',
+                ]:
+            cfg = Configuration(proxy='http://proxy.example.com:8080/', no_proxy='')
+            cfg.proxy_headers = {'proxy-authorization': proxy_auth}
+            with self.assertRaises(ApiValueError):
+                websocket_proxycare({}, cfg, None, None)
 
 
 class WSClientMultiFrameReadTest(unittest.TestCase):
@@ -294,6 +307,175 @@ class WSClientProtocolTest(unittest.TestCase):
             self.assertIn('header', kwargs)
             expected_header = f"sec-websocket-protocol: {V5_CHANNEL_PROTOCOL},{V4_CHANNEL_PROTOCOL}"
             self.assertIn(expected_header, kwargs['header'])
+
+    def test_create_websocket_header_case_insensitive(self):
+        """Verify Authorization and Sec-WebSocket-Protocol headers with custom casing are preserved."""
+        with patch.object(ws_client_module, 'WebSocket', autospec=True) as mock_ws_cls:
+            mock_ws = mock_ws_cls.return_value
+
+            headers = {
+                'Authorization': 'Bearer test-bearer-token',
+                'Sec-WebSocket-Protocol': 'v5.channel.k8s.io'
+            }
+            ws_client_module.create_websocket(
+                self.config_mock, "ws://test", headers=headers
+            )
+
+            mock_ws.connect.assert_called_once()
+            call_args = mock_ws.connect.call_args
+            kwargs = call_args[1]
+            self.assertIn('header', kwargs)
+            self.assertIn('authorization: Bearer test-bearer-token', kwargs['header'])
+            self.assertIn('sec-websocket-protocol: v5.channel.k8s.io', kwargs['header'])
+
+    def test_create_websocket_uppercase_authorization_header(self):
+        """Verify all-caps AUTHORIZATION header is recognized."""
+        with patch.object(ws_client_module, 'WebSocket', autospec=True) as mock_ws_cls:
+            mock_ws = mock_ws_cls.return_value
+
+            headers = {
+                'AUTHORIZATION': 'Basic dXNlcjpwYXNz'
+            }
+            ws_client_module.create_websocket(
+                self.config_mock, "ws://test", headers=headers
+            )
+
+            mock_ws.connect.assert_called_once()
+            kwargs = mock_ws.connect.call_args[1]
+            self.assertIn('authorization: Basic dXNlcjpwYXNz', kwargs['header'])
+            expected_proto = f"sec-websocket-protocol: {V5_CHANNEL_PROTOCOL},{V4_CHANNEL_PROTOCOL}"
+            self.assertIn(expected_proto, kwargs['header'])
+
+    def test_websocket_proxycare_case_insensitive(self):
+        """Verify proxy-authorization header casing in proxy_headers is handled."""
+        config = Configuration()
+        config.proxy = "http://proxy.example.com:8080"
+        config.proxy_headers = {
+            'Proxy-Authorization': 'Basic dXNlcjpwYXNzd29yZA=='
+        }
+        connect_opt = {}
+        result = websocket_proxycare(connect_opt, config, "ws://test", headers=None)
+        self.assertIn('http_proxy_auth', result)
+        self.assertEqual(result['http_proxy_auth'], ('user', 'password'))
+
+    def test_create_websocket_tuple_timeout(self):
+        """Verify _request_timeout tuple sets connect timeout and
+        resets socket timeout to read timeout."""
+        with patch.object(
+            ws_client_module, 'WebSocket', autospec=True
+        ) as mock_ws_cls:
+            mock_ws = mock_ws_cls.return_value
+            ws_client_module.create_websocket(
+                self.config_mock, "ws://test", headers=None,
+                _request_timeout=(5, 10))
+            mock_ws.connect.assert_called_once()
+            kwargs = mock_ws.connect.call_args[1]
+            self.assertEqual(kwargs.get('timeout'), 5)
+            mock_ws.settimeout.assert_called_once_with(10)
+
+    def test_create_websocket_tuple_timeout_none_read(self):
+        """Verify (connect, None) tuple resets socket timeout to None
+        post-handshake."""
+        with patch.object(
+            ws_client_module, 'WebSocket', autospec=True
+        ) as mock_ws_cls:
+            mock_ws = mock_ws_cls.return_value
+            ws_client_module.create_websocket(
+                self.config_mock, "ws://test", headers=None,
+                _request_timeout=(5, None))
+            mock_ws.connect.assert_called_once()
+            kwargs = mock_ws.connect.call_args[1]
+            self.assertEqual(kwargs.get('timeout'), 5)
+            mock_ws.settimeout.assert_called_once_with(None)
+
+    def test_create_websocket_scalar_timeout(self):
+        """Verify scalar _request_timeout sets connect timeout and resets
+        socket timeout."""
+        with patch.object(
+            ws_client_module, 'WebSocket', autospec=True
+        ) as mock_ws_cls:
+            mock_ws = mock_ws_cls.return_value
+            ws_client_module.create_websocket(
+                self.config_mock, "ws://test", headers=None,
+                _request_timeout=15)
+            mock_ws.connect.assert_called_once()
+            kwargs = mock_ws.connect.call_args[1]
+            self.assertEqual(kwargs.get('timeout'), 15)
+            mock_ws.settimeout.assert_called_once_with(15)
+
+    def test_create_websocket_no_timeout(self):
+        """Verify omitting _request_timeout does not call settimeout."""
+        with patch.object(
+            ws_client_module, 'WebSocket', autospec=True
+        ) as mock_ws_cls:
+            mock_ws = mock_ws_cls.return_value
+            ws_client_module.create_websocket(
+                self.config_mock, "ws://test", headers=None)
+            mock_ws.connect.assert_called_once()
+            kwargs = mock_ws.connect.call_args[1]
+            self.assertNotIn('timeout', kwargs)
+            mock_ws.settimeout.assert_not_called()
+
+    def test_run_forever_tuple_timeout(self):
+        """Verify run_forever unrolls (connect, read) tuple and uses read
+        timeout."""
+        with patch.object(ws_client_module, 'create_websocket'):
+            client = ws_client_module.WSClient(
+                self.config_mock, "ws://test", headers=None,
+                capture_all=True)
+            with patch.object(client, 'is_open', side_effect=[True, False]), \
+                 patch.object(client, 'update') as mock_update:
+                client.run_forever(timeout=(1, 10))
+                mock_update.assert_called_once()
+                called_timeout = mock_update.call_args[1]['timeout']
+                self.assertIsInstance(called_timeout, float)
+                self.assertTrue(5 < called_timeout <= 10)
+
+    def test_run_forever_tuple_timeout_none_read(self):
+        """Verify run_forever handles (connect, None) tuple timeout"""
+        with patch.object(ws_client_module, 'create_websocket'):
+            client = ws_client_module.WSClient(
+                self.config_mock, "ws://test", headers=None,
+                capture_all=True)
+            with patch.object(client, 'is_open', side_effect=[True, False]), \
+                 patch.object(client, 'update') as mock_update:
+                client.run_forever(timeout=(5, None))
+                mock_update.assert_called_once_with(timeout=None)
+
+    def test_websocket_call_passes_tuple_request_timeout(self):
+        """Verify websocket_call forwards tuple _request_timeout"""
+        with patch.object(ws_client_module, 'WSClient') as mock_client_cls:
+            mock_client = mock_client_cls.return_value
+            mock_client.read_all.return_value = ['output']
+            ws_client_module.websocket_call(
+                self.config_mock, 'GET', 'http://test/exec',
+                _request_timeout=(5, 10))
+            mock_client_cls.assert_called_once()
+            self.assertEqual(
+                mock_client_cls.call_args[1].get('_request_timeout'), (5, 10))
+            mock_client.run_forever.assert_called_once_with(timeout=(5, 10))
+
+    def test_portforward_call_passes_request_timeout(self):
+        """Verify portforward_call forwards _request_timeout"""
+        with patch.object(ws_client_module, 'create_websocket') as mock_c, \
+             patch.object(ws_client_module, 'PortForward') as mock_pf:
+            mock_ws = mock_c.return_value
+            mock_pf.return_value = 'mock_portforward'
+            res = ws_client_module.portforward_call(
+                self.config_mock,
+                'GET',
+                'http://test/portforward',
+                query_params=[('ports', '8080')],
+                _request_timeout=(5, 10),
+            )
+            self.assertEqual(res, 'mock_portforward')
+            mock_c.assert_called_once_with(
+                self.config_mock,
+                'ws://test/portforward?ports=8080',
+                None,
+                _request_timeout=(5, 10),
+            )
+            mock_pf.assert_called_once_with(mock_ws, [8080])
 
     def test_close_channel_v5(self):
         """Verify close_channel sends correct frame when v5 is negotiated"""
@@ -676,6 +858,247 @@ def test_websocket_call_honors_env(dummy_proxy, monkeypatch):
     assert opts.get('http_proxy_port') == 8888
     # Optionally verify no_proxy parsing
     assert opts.get('http_no_proxy') is None
+
+
+TEST_CA_PEM = """-----BEGIN CERTIFICATE-----
+MIIBkDCCATWgAwIBAgIUBhjtqf+Sq0WeQ4JEcMTaXGZmd1swCgYIKoZIzj0EAwIw
+HDEaMBgGA1UEAwwRd3MtY2xpZW50LXRlc3QtY2EwIBcNMjYxMTE4MDIyNzAwWhgP
+MjEyNjEwMjUwMjI3MDBaMBwxGjAYBgNVBAMMEXdzLWNsaWVudC10ZXN0LWNhMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiTDv6Yk7OqV4dT7KlOEHhG0fmiwdgG1E
+IDATkDILQy0je0GkQBmJ2AUwKWEEHlNKypdkKN08/ApfQ7xIN5L3QKNTMFEwHQYD
+VR0OBBYEFHMnE6d3WtsviVtqctHfpvDNUYkGMB8GA1UdIwQYMBaAFHMnE6d3Wtsv
+iVtqctHfpvDNUYkGMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSQAwRgIh
+ANGLLfyfwq5CYkujsECHs0wOpIYNV40HVlNhxIPAO6rgAiEA9BQQFDAoqm2SmjvK
+TtGlcOfZux0zojBk7MLlXSZpN6g=
+-----END CERTIFICATE-----
+"""
+
+
+class CreateWebsocketCaCertDataTest(unittest.TestCase):
+
+    def _sslopt(self, configuration, url="wss://example.com"):
+        with patch.object(ws_client_module, 'WebSocket', autospec=True) as mock_ws_cls:
+            ws_client_module.create_websocket(configuration, url)
+        return mock_ws_cls.call_args[1]['sslopt']
+
+    def test_ca_cert_data_is_trusted(self):
+        configuration = Configuration()
+        configuration.ca_cert_data = TEST_CA_PEM
+        context = self._sslopt(configuration)['context']
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+        subjects = [c['subject'] for c in context.get_ca_certs()]
+        self.assertEqual(subjects, [((('commonName', 'ws-client-test-ca'),),)])
+
+    def test_ca_cert_data_respects_assert_hostname(self):
+        configuration = Configuration()
+        configuration.ca_cert_data = TEST_CA_PEM
+        configuration.assert_hostname = False
+        context = self._sslopt(configuration)['context']
+        self.assertFalse(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_ca_cert_data_with_ssl_ca_cert_trusts_both(self):
+        configuration = Configuration()
+        configuration.ca_cert_data = TEST_CA_PEM
+        configuration.ssl_ca_cert = certifi.where()
+        context = self._sslopt(configuration)['context']
+        self.assertGreater(len(context.get_ca_certs()), 1)
+
+    def test_no_context_without_ca_cert_data(self):
+        sslopt = self._sslopt(Configuration())
+        self.assertNotIn('context', sslopt)
+        self.assertEqual(sslopt['cert_reqs'], ssl.CERT_REQUIRED)
+
+    def test_no_context_when_verify_ssl_is_off(self):
+        configuration = Configuration()
+        configuration.ca_cert_data = TEST_CA_PEM
+        configuration.verify_ssl = False
+        sslopt = self._sslopt(configuration)
+        self.assertNotIn('context', sslopt)
+        self.assertEqual(sslopt['cert_reqs'], ssl.CERT_NONE)
+
+
+class WSClientPingPongTest(unittest.TestCase):
+    def setUp(self):
+        self.config_mock = MagicMock()
+        self.config_mock.assert_hostname = False
+        self.config_mock.api_key = {}
+        self.config_mock.proxy = None
+        self.config_mock.ssl_ca_cert = None
+        self.config_mock.cert_file = None
+        self.config_mock.key_file = None
+        self.config_mock.verify_ssl = True
+        self.config_mock.keep_alive = False
+        self.config_mock.socket_options = None
+
+    def _make_client(self, mock_ws, **kwargs):
+        with patch.object(ws_client_module, 'create_websocket') as mock_create:
+            mock_create.return_value = mock_ws
+            return WSClient(self.config_mock, "wss://test", headers=None,
+                            capture_all=True, **kwargs)
+
+    def test_ping_worker_sends_ping(self):
+        """Verify background thread sends ping frames at ping_interval."""
+        mock_ws = MagicMock()
+        mock_ws.subprotocol = V5_CHANNEL_PROTOCOL
+        mock_ws.connected = True
+        client = self._make_client(mock_ws, ping_interval=0.01)
+        try:
+            time.sleep(0.05)
+            self.assertTrue(mock_ws.ping.called)
+        finally:
+            client.close()
+            client._ping_thread.join(timeout=1)
+            self.assertFalse(client._ping_thread.is_alive())
+
+    def test_ping_opt_in_and_invalid_intervals(self):
+        """Verify app-level pings stay opt-in and skip non-positive or bool values."""
+        mock_ws = MagicMock()
+        mock_ws.connected = True
+        for interval in (None, 0, -5, True):
+            client = self._make_client(mock_ws, ping_interval=interval)
+            try:
+                self.assertIsNone(client._ping_thread)
+            finally:
+                client.close()
+
+    def test_update_responds_to_ping_with_single_pong(self):
+        """Verify receiving a PING frame responds with exactly one PONG frame."""
+        server_sock, client_sock = socket.socketpair()
+        try:
+            ws = websocket.WebSocket()
+            ws.sock = client_sock
+            ws.connected = True
+            client = self._make_client(ws)
+
+            ping_payload = b'heartbeat-test'
+            ping_frame = websocket.ABNF(
+                1, 0, 0, 0, websocket.ABNF.OPCODE_PING, 0, ping_payload).format()
+            close_frame = websocket.ABNF(
+                1, 0, 0, 0, websocket.ABNF.OPCODE_CLOSE, 0, b'\x03\xe8').format()
+            server_sock.sendall(ping_frame + close_frame)
+
+            with patch.object(ws, 'pong', wraps=ws.pong) as mock_pong:
+                client.update(timeout=2)
+                mock_pong.assert_called_once_with(ping_payload)
+        finally:
+            server_sock.close()
+            client_sock.close()
+            client.close()
+
+    def test_update_handles_pong_frame_without_error(self):
+        """Verify receiving a PONG frame is tolerated cleanly in update()."""
+        server_sock, client_sock = socket.socketpair()
+        try:
+            ws = websocket.WebSocket()
+            ws.sock = client_sock
+            ws.connected = True
+            client = self._make_client(ws)
+
+            pong_frame = websocket.ABNF(
+                1, 0, 0, 0, websocket.ABNF.OPCODE_PONG, 0, b'').format()
+            close_frame = websocket.ABNF(
+                1, 0, 0, 0, websocket.ABNF.OPCODE_CLOSE, 0, b'\x03\xe8').format()
+            server_sock.sendall(pong_frame + close_frame)
+
+            client.update(timeout=2)
+            self.assertFalse(client.is_open())
+        finally:
+            server_sock.close()
+            client_sock.close()
+            client.close()
+
+    def test_keep_alive_config_does_not_start_ping_thread(self):
+        """Verify keep_alive=True only configures TCP keepalive, not app-level pings."""
+        self.config_mock.keep_alive = True
+        mock_ws = MagicMock()
+        mock_ws.connected = True
+        client = self._make_client(mock_ws)
+        try:
+            self.assertIsNone(client._ping_interval)
+            self.assertIsNone(client._ping_thread)
+        finally:
+            client.close()
+
+    def test_create_websocket_applies_keepalive_socket_options(self):
+        """Verify create_websocket applies TCP keepalive socket options when keep_alive=True."""
+        config = Configuration()
+        config.keep_alive = True
+        with patch.object(ws_client_module, 'WebSocket', autospec=True) as mock_ws_cls:
+            mock_ws = mock_ws_cls.return_value
+            mock_sock = MagicMock()
+            mock_ws.sock = mock_sock
+            ws_client_module.create_websocket(config, "ws://example.com")
+            mock_sock.setsockopt.assert_any_call(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+
+    def test_create_websocket_applies_custom_socket_options(self):
+        """Verify create_websocket applies custom socket_options if configured."""
+        config = Configuration()
+        custom_opts = [(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)]
+        config.socket_options = custom_opts
+        with patch.object(ws_client_module, 'WebSocket', autospec=True) as mock_ws_cls:
+            mock_ws = mock_ws_cls.return_value
+            mock_sock = MagicMock()
+            mock_ws.sock = mock_sock
+            ws_client_module.create_websocket(config, "ws://example.com")
+            mock_sock.setsockopt.assert_called_with(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+    def test_stream_request_forwards_ping_interval(self):
+        """Verify stream._websocket_request forwards ping_interval only when provided."""
+        config = Configuration()
+        api_client = MagicMock()
+        api_client.configuration = config
+
+        class DummyApi:
+            def __init__(self, client):
+                self.api_client = client
+            def sample_call(self, *args, **kwargs):
+                return self.api_client.call_api('GET', 'https://example.com')
+
+        dummy = DummyApi(api_client)
+
+        received_kwargs = {}
+        def mock_ws_request(conf, method, url, **kwargs):
+            received_kwargs.clear()
+            received_kwargs.update(kwargs)
+            return ws_client_module.WSResponse("ok", 200)
+
+        from kubernetes.stream.stream import _websocket_request
+
+        _websocket_request(mock_ws_request, None, dummy.sample_call, ping_interval=25)
+        self.assertEqual(received_kwargs.get('ping_interval'), 25)
+        self.assertNotIn('ping_timeout', received_kwargs)
+
+        _websocket_request(mock_ws_request, None, dummy.sample_call)
+        self.assertNotIn('ping_interval', received_kwargs)
+
+    def test_portforward_proxy_handles_ping_frame_with_single_pong(self):
+        """Verify PortForward._proxy handles incoming PING frame with a single PONG."""
+        server_sock, client_sock = socket.socketpair()
+        try:
+            ws = websocket.WebSocket()
+            ws.sock = client_sock
+            ws.connected = True
+
+            ping_payload = b'pf-ping'
+            ping_frame = websocket.ABNF(
+                1, 0, 0, 0, websocket.ABNF.OPCODE_PING, 0, ping_payload).format()
+            close_frame = websocket.ABNF(
+                1, 0, 0, 0, websocket.ABNF.OPCODE_CLOSE, 0, b'\x03\xe8').format()
+            server_sock.sendall(ping_frame + close_frame)
+
+            with patch.object(ws, 'pong', wraps=ws.pong) as mock_pong:
+                pf = ws_client_module.PortForward(ws, [8080])
+                try:
+                    time.sleep(0.1)
+                    mock_pong.assert_called_once_with(ping_payload)
+                finally:
+                    pf.close()
+        finally:
+            server_sock.close()
+            client_sock.close()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -29,6 +29,7 @@ from base64 import urlsafe_b64decode
 
 import yaml
 from requests.utils import should_bypass_proxies
+from kubernetes.utils.keepalive import tcp_keepalive_socket_options
 
 STDIN_CHANNEL = 0
 STDOUT_CHANNEL = 1
@@ -49,7 +50,8 @@ class _IgnoredIO:
 
 
 class WSClient:
-    def __init__(self, configuration, url, headers, capture_all, binary=False):
+    def __init__(self, configuration, url, headers, capture_all, binary=False,
+                 _request_timeout=None, ping_interval=None):
         """A websocket client with support for channels.
 
             Exec command uses different channels for different streams. for
@@ -67,7 +69,8 @@ class WSClient:
             self._all = StringIO() if not self.binary else BytesIO()
         else:
             self._all = _IgnoredIO()
-        self.sock = create_websocket(configuration, url, headers)
+        self.sock = create_websocket(
+            configuration, url, headers, _request_timeout=_request_timeout)
         self.subprotocol = getattr(self.sock, 'subprotocol', None)
         if not self.subprotocol and self.sock:
             headers_dict = self.sock.getheaders()
@@ -78,6 +81,29 @@ class WSClient:
                         break
         self._connected = True
         self._returncode = None
+
+        self._ping_interval = ping_interval
+        self._ping_stop_event = threading.Event()
+        self._ping_thread = None
+
+        if (not isinstance(self._ping_interval, bool)
+                and isinstance(self._ping_interval, (int, float))
+                and self._ping_interval > 0):
+            self._ping_thread = threading.Thread(
+                name="Kubernetes WSClient ping worker",
+                target=self._send_ping_worker
+            )
+            self._ping_thread.daemon = True
+            self._ping_thread.start()
+
+    def _send_ping_worker(self):
+        while not self._ping_stop_event.wait(timeout=self._ping_interval):
+            if not self.is_open() or not self.sock:
+                break
+            try:
+                self.sock.ping()
+            except Exception:
+                break
 
     def peek_channel(self, channel, timeout=0):
         """Peek a channel and return part of the input,
@@ -258,6 +284,8 @@ class WSClient:
             op_code, frame = self.sock.recv_data_frame(True)
             if op_code == ABNF.OPCODE_CLOSE:
                 self._connected = False
+                if hasattr(self, '_ping_stop_event') and self._ping_stop_event:
+                    self._ping_stop_event.set()
                 return
             elif op_code == ABNF.OPCODE_BINARY or op_code == ABNF.OPCODE_TEXT:
                 data = frame.data
@@ -299,13 +327,20 @@ class WSClient:
     def run_forever(self, timeout=None):
         """Wait till connection is closed or timeout reached. Buffer any input
         received during this time."""
-        if timeout:
-            start = time.time()
-            while self.is_open() and time.time() - start < timeout:
-                self.update(timeout=(timeout - time.time() + start))
-        else:
+        try:
+            if timeout:
+                if isinstance(timeout, tuple) and len(timeout) == 2:
+                    timeout = timeout[1]
+                if timeout:
+                    start = time.time()
+                    while self.is_open() and time.time() - start < timeout:
+                        self.update(timeout=(timeout - time.time() + start))
+                    return
             while self.is_open():
                 self.update(timeout=None)
+        finally:
+            if hasattr(self, '_ping_stop_event') and self._ping_stop_event:
+                self._ping_stop_event.set()
     @property
     def returncode(self):
         """
@@ -329,6 +364,8 @@ class WSClient:
         close websocket connection.
         """
         self._connected = False
+        if hasattr(self, '_ping_stop_event') and self._ping_stop_event:
+            self._ping_stop_event.set()
         if self.sock:
             self.sock.close(**kwargs)
 
@@ -543,17 +580,32 @@ def get_websocket_url(url, query_params=None):
     return urlunparse(parts)
 
 
-def create_websocket(configuration, url, headers=None):
+def _ssl_context_with_ca_data(configuration):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    if configuration.assert_hostname is not None:
+        context.check_hostname = bool(configuration.assert_hostname)
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.load_verify_locations(cafile=configuration.ssl_ca_cert,
+                                  cadata=configuration.ca_cert_data)
+    # websocket-client ignores certfile and keyfile when a context is given
+    if configuration.cert_file:
+        context.load_cert_chain(configuration.cert_file,
+                                configuration.key_file)
+    return context
+
+
+def create_websocket(configuration, url, headers=None, _request_timeout=None):
     enableTrace(False)
 
     # We just need to pass the Authorization, ignore all the other
     # http headers we get from the generated code
     header = []
-    if headers and 'authorization' in headers:
-            header.append("authorization: %s" % headers['authorization'])
-    if headers and 'sec-websocket-protocol' in headers:
+    lower_headers = {k.lower(): v for k, v in headers.items()} if headers else {}
+    if 'authorization' in lower_headers:
+        header.append("authorization: %s" % lower_headers['authorization'])
+    if 'sec-websocket-protocol' in lower_headers:
         header.append("sec-websocket-protocol: %s" %
-                      headers['sec-websocket-protocol'])
+                      lower_headers['sec-websocket-protocol'])
     else:
         header.append("sec-websocket-protocol: %s,%s" % (V5_CHANNEL_PROTOCOL, V4_CHANNEL_PROTOCOL))
 
@@ -564,6 +616,10 @@ def create_websocket(configuration, url, headers=None):
         }
         if configuration.assert_hostname is not None:
             ssl_opts['check_hostname'] = configuration.assert_hostname
+        if configuration.ca_cert_data:
+            # websocket-client has no option for CA data, so trust it through
+            # an SSL context, the same way the REST client does.
+            ssl_opts['context'] = _ssl_context_with_ca_data(configuration)
     else:
         ssl_opts = {'cert_reqs': ssl.CERT_NONE}
 
@@ -579,10 +635,33 @@ def create_websocket(configuration, url, headers=None):
          'header': header
     }
 
+    read_timeout = None
+    if _request_timeout:
+        if isinstance(_request_timeout, (int, float)):
+            connect_opt['timeout'] = _request_timeout
+            read_timeout = _request_timeout
+        elif isinstance(_request_timeout, tuple) and len(_request_timeout) == 2:
+            if _request_timeout[0] is not None:
+                connect_opt['timeout'] = _request_timeout[0]
+            read_timeout = _request_timeout[1]
+
     if configuration.proxy or configuration.proxy_headers:
         connect_opt = websocket_proxycare(connect_opt, configuration, url, headers)
 
     websocket.connect(url, **connect_opt)
+    if _request_timeout is not None:
+        websocket.settimeout(read_timeout)
+    if hasattr(websocket, 'sock') and websocket.sock:
+        try:
+            socket_options = getattr(configuration, 'socket_options', None)
+            if isinstance(socket_options, (list, tuple)):
+                for opt in socket_options:
+                    websocket.sock.setsockopt(*opt)
+            elif getattr(configuration, 'keep_alive', False) is True:
+                for opt in tcp_keepalive_socket_options():
+                    websocket.sock.setsockopt(*opt)
+        except (OSError, socket.error, AttributeError):
+            pass
     return websocket
 
 def websocket_proxycare(connect_opt, configuration, url, headers):
@@ -596,12 +675,18 @@ def websocket_proxycare(connect_opt, configuration, url, headers):
         proxy_url = urlparse(configuration.proxy)
         connect_opt.update({'http_proxy_host': proxy_url.hostname, 'http_proxy_port': proxy_url.port})
     if configuration.proxy_headers:
-        for key,value in configuration.proxy_headers.items():
-            if key == 'proxy-authorization' and value.startswith('Basic'):
-                b64value = value.split()[1]
-                auth = urlsafe_b64decode(b64value).decode().split(':', 1)
-                if len(auth) == 2:
-                    connect_opt.update({'http_proxy_auth': (auth[0], auth[1]) })
+        for key, value in configuration.proxy_headers.items():
+            if key.lower() == 'proxy-authorization' and value.startswith('Basic'):
+                parts = value.split()
+                if len(parts) < 2:
+                    raise ApiValueError(
+                        "Invalid proxy-authorization header: missing Basic credentials")
+                auth = urlsafe_b64decode(parts[1]).decode().split(':', 1)
+                if len(auth) != 2:
+                    raise ApiValueError(
+                        "Invalid proxy-authorization header: Basic credentials "
+                        "must be in the form 'user:password'")
+                connect_opt.update({'http_proxy_auth': (auth[0], auth[1]) })
     return(connect_opt)
 
 
@@ -616,8 +701,11 @@ def websocket_call(configuration, _method, url, **kwargs):
     _preload_content = kwargs.get("_preload_content", True)
     capture_all = kwargs.get("capture_all", True)
     binary = kwargs.get('binary', False)
+    ping_interval = kwargs.get('ping_interval')
     try:
-        client = WSClient(configuration, url, headers, capture_all, binary=binary)
+        client = WSClient(configuration, url, headers, capture_all, binary=binary,
+                          _request_timeout=_request_timeout,
+                          ping_interval=ping_interval)
         if not _preload_content:
             return client
         client.run_forever(timeout=_request_timeout)
@@ -659,7 +747,8 @@ def portforward_call(configuration, _method, url, **kwargs):
     headers = kwargs.get("headers")
 
     try:
-        websocket = create_websocket(configuration, url, headers)
+        websocket = create_websocket(configuration, url, headers,
+                                     _request_timeout=kwargs.get("_request_timeout"))
         return PortForward(websocket, ports)
     except (Exception, KeyboardInterrupt, SystemExit) as e:
         raise ApiException(status=0, reason=str(e))

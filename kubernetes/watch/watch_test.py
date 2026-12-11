@@ -14,11 +14,14 @@
 
 import json
 import os
+import threading
 import time
 from types import SimpleNamespace
 from typing import Any, Optional
 import unittest
 from unittest.mock import Mock, call
+
+from urllib3.exceptions import ProtocolError
 
 from kubernetes import client, config
 from kubernetes.client import ApiException
@@ -129,12 +132,61 @@ class WatchTests(unittest.TestCase):
         # Note that "timeout_seconds" below is not a timeout; rather, it disables retries and is
         # the only way to do so. Without that, the stream will re-read the test data forever.
         for e in w.stream(fake_api.get_namespaces, timeout_seconds=1):
-            # Here added a statement for exception for empty lines.
-            if e is None:
-                continue
             count += 1
             self.assertEqual("test%d" % count, e['object'].metadata.name)
         self.assertEqual(3, count)
+
+    def test_watch_skips_lines_that_are_not_events(self):
+        event = ('{"type": "ADDED", "object": {"metadata": {"name": "test1",'
+                 '"resourceVersion": "1"}}}\n')
+        for line in ['\n', '  \n', '\r\n', 'not json\n']:
+            with self.subTest(line=line):
+                fake_resp = Mock()
+                fake_resp.stream = Mock(return_value=[line, event])
+                fake_api = Mock()
+                fake_api.get_namespaces = Mock(return_value=fake_resp)
+                fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+                events = list(Watch().stream(
+                    fake_api.get_namespaces, timeout_seconds=1))
+
+                self.assertEqual(
+                    [('ADDED', 'test1')],
+                    [(e['type'], e['object'].metadata.name) for e in events])
+
+    def test_watch_stop_is_honoured_on_skipped_line(self):
+        """No event after a skipped line is yielded once stop() is called."""
+        w = Watch()
+
+        def stream(**_):
+            w.stop()
+            yield '\n'
+            yield ('{"type": "ADDED", "object": {"metadata": '
+                   '{"name": "test1", "resourceVersion": "1"}}}\n')
+
+        fake_resp = Mock()
+        fake_resp.stream = Mock(side_effect=stream)
+        fake_api = Mock()
+        fake_api.get_namespaces = Mock(return_value=fake_resp)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        events = list(w.stream(fake_api.get_namespaces))
+
+        self.assertEqual([], events)
+        fake_api.get_namespaces.assert_called_once()
+
+    def test_watch_for_follow_yields_empty_lines(self):
+        fake_resp = Mock()
+        fake_resp.stream = Mock(return_value=['line1\n\nline2\n'])
+        fake_api = Mock()
+        fake_api.read_namespaced_pod_log = Mock(return_value=fake_resp)
+        fake_api.read_namespaced_pod_log.__doc__ = (
+            ':param follow:\n:type follow: bool\n:rtype: str')
+
+        lines = list(Watch().stream(
+            fake_api.read_namespaced_pod_log, timeout_seconds=1))
+
+        self.assertEqual(['line1', '', 'line2'], lines)
 
     def test_watch_with_multibyte_utf8(self):
         fake_resp = Mock()
@@ -251,6 +303,56 @@ class WatchTests(unittest.TestCase):
             amt=None, decode_content=False)
         fake_resp.close.assert_called_once()
         fake_resp.release_conn.assert_called_once()
+
+    def test_watch_for_follow_yields_last_line_without_newline(self):
+        cases = [
+            ("newline terminated", [b'line1\nline2\n'], ['line1', 'line2']),
+            ("unterminated", [b'line1\nline2'], ['line1', 'line2']),
+            ("empty line before unterminated", ['line1\n\n', 'line2'],
+             ['line1', '', 'line2']),
+            ("multibyte split across final chunks",
+             [b'line1\nli\xC2', b'\xA9'], ['line1', 'li©']),
+            ("truncated multibyte", [b'line1\nli\xC2'], ['line1', 'li�']),
+        ]
+        for name, chunks, expected in cases:
+            with self.subTest(name):
+                # given
+                fake_resp = Mock()
+                fake_resp.stream = Mock(return_value=chunks)
+                fake_api = Mock()
+                fake_api.read_namespaced_pod_log = Mock(return_value=fake_resp)
+                fake_api.read_namespaced_pod_log.__doc__ = (
+                    ':param follow:\n:type follow: bool\n:rtype: str')
+
+                # when
+                lines = list(Watch().stream(fake_api.read_namespaced_pod_log))
+
+                # then
+                self.assertEqual(expected, lines)
+
+    def test_watch_ignores_truncated_event_at_end(self):
+        """A trailing fragment without a newline is not a complete event."""
+        chunks = [
+            '{"type": "ADDED", "object": {"metadata": {"name": "test1",'
+            '"resourceVersion": "1"}}}\n',
+            '{"type": "ADDED", "object": {"metadata": {"na',
+        ]
+        for deserialize in (True, False):
+            with self.subTest(deserialize=deserialize):
+                # given
+                fake_resp = Mock()
+                fake_resp.stream = Mock(return_value=chunks)
+                fake_api = Mock()
+                fake_api.get_namespaces = Mock(return_value=fake_resp)
+                fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+                # when
+                events = list(Watch().stream(
+                    fake_api.get_namespaces, timeout_seconds=1,
+                    deserialize=deserialize))
+
+                # then
+                self.assertEqual(['ADDED'], [e and e['type'] for e in events])
 
     def test_watch_resource_version_set(self):
         # https://github.com/kubernetes-client/python/issues/700
@@ -379,6 +481,117 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(fake_resp.stream.call_count, 2)
         self.assertEqual(fake_resp.close.call_count, 2)
         self.assertEqual(fake_resp.release_conn.call_count, 2)
+
+    def test_watch_stop_during_request(self):
+        """stop() called while the request is in flight ends the stream."""
+        fake_resp = Mock()
+        fake_resp.close = Mock()
+        fake_resp.release_conn = Mock()
+        fake_resp.stream = Mock(
+            return_value=['{"type": "ADDED", "object": 1}\n'])
+
+        w = Watch(float)
+
+        def get_namespaces(**kwargs):
+            # Simulate stop() from another thread before the response
+            # headers arrive, i.e. before the stream holds the response.
+            stopper = threading.Thread(target=w.stop)
+            stopper.start()
+            stopper.join(timeout=5)
+            return fake_resp
+
+        fake_api = Mock()
+        fake_api.get_namespaces = Mock(side_effect=get_namespaces)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        events = list(w.stream(fake_api.get_namespaces))
+
+        self.assertEqual([], events)
+        fake_api.get_namespaces.assert_called_once_with(
+            _preload_content=False, watch=True)
+        fake_resp.stream.assert_not_called()
+        fake_resp.close.assert_called_once()
+        fake_resp.release_conn.assert_called_once()
+
+    def test_watch_stop_during_reconnect_request(self):
+        """stop() during a reconnect request ends the stream unread."""
+        first_resp = Mock()
+        first_resp.stream = Mock(
+            return_value=['{"type": "ADDED", "object": 1}\n'])
+        second_resp = Mock()
+        second_resp.stream = Mock(
+            return_value=['{"type": "ADDED", "object": 2}\n'])
+
+        w = Watch(float)
+
+        def get_namespaces(**kwargs):
+            if fake_api.get_namespaces.call_count == 1:
+                return first_resp
+            stopper = threading.Thread(target=w.stop)
+            stopper.start()
+            stopper.join(timeout=5)
+            return second_resp
+
+        fake_api = Mock()
+        fake_api.get_namespaces = Mock(side_effect=get_namespaces)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        events = list(w.stream(fake_api.get_namespaces, resource_version='1'))
+
+        self.assertEqual(1, len(events))
+        self.assertEqual(2, fake_api.get_namespaces.call_count)
+        second_resp.stream.assert_not_called()
+        second_resp.close.assert_called_once()
+        second_resp.release_conn.assert_called_once()
+
+    def test_watch_stop_from_another_thread_ends_stream_quietly(self):
+        """The read error caused by stop() from another thread is not
+        raised."""
+        cases = [
+            ("watch", ':rtype: V1NamespaceList',
+             '{"type": "ADDED", "object": 1}\n',
+             [{"type": "ADDED", "object": 1.0, "raw_object": 1}]),
+            ("follow", ':param follow:\n:type follow: bool\n:rtype: str',
+             'log_line_1\n', ['log_line_1']),
+        ]
+        for name, doc, line, expected in cases:
+            with self.subTest(name):
+                # given
+                reading = threading.Event()
+                stopped = threading.Event()
+
+                def stream(**kwargs):
+                    yield line
+                    # The next read blocks until stop() shuts the
+                    # connection down, and then fails.
+                    reading.set()
+                    stopped.wait(timeout=5)
+                    raise ProtocolError("Response ended prematurely")
+
+                fake_resp = Mock()
+                fake_resp.stream = Mock(side_effect=stream)
+                fake_api = Mock()
+                fake_api.read = Mock(return_value=fake_resp)
+                fake_api.read.__doc__ = doc
+                w = Watch(float)
+
+                def stop():
+                    reading.wait(timeout=5)
+                    w.stop()
+                    stopped.set()
+
+                stopper = threading.Thread(target=stop)
+                stopper.start()
+
+                # when
+                items = list(w.stream(fake_api.read))
+                stopper.join(timeout=5)
+
+                # then
+                self.assertEqual(expected, items)
+                fake_api.read.assert_called_once()
+                fake_resp.close.assert_called_once()
+                fake_resp.release_conn.assert_called_once()
 
     def test_unmarshal_with_float_object(self):
         w = Watch()
@@ -510,6 +723,25 @@ class WatchTests(unittest.TestCase):
         assert fake_resp.close.call_count == 2
         assert fake_resp.release_conn.call_count == 2
 
+    def test_watch_blank_line_does_not_reset_410_retry(self):
+        """A blank line before a repeated 410 must not allow a second retry."""
+        fake_resp = Mock()
+        fake_resp.stream = Mock(
+            return_value=[
+                '\n',
+                '{"type": "ERROR", "object": {"code": 410, '
+                '"reason": "Gone", "message": "error message"}}\n'])
+
+        fake_api = Mock()
+        fake_api.get_thing = Mock(side_effect=[
+            fake_resp, fake_resp, AssertionError("retried more than once")])
+
+        with self.assertRaises(client.rest.ApiException) as cm:
+            list(Watch().stream(fake_api.get_thing, resource_version="5"))
+
+        self.assertEqual(410, cm.exception.status)
+        self.assertEqual(2, fake_api.get_thing.call_count)
+
     def test_watch_with_error_event_and_timeout_param(self):
         fake_resp = Mock()
         fake_resp.close = Mock()
@@ -536,83 +768,49 @@ class WatchTests(unittest.TestCase):
         fake_resp.close.assert_called_once()
         fake_resp.release_conn.assert_called_once()
     
-    @classmethod
-    def setUpClass(cls):
-        cls.api = Mock()
-        cls.namespace = "default"
-
     def test_pod_log_empty_lines(self):
-        pod_name = "demo-bug"
-        
-        try:
-            self.api.create_namespaced_pod = Mock()
-            self.api.read_namespaced_pod = Mock()
-            self.api.delete_namespaced_pod = Mock()
-            self.api.read_namespaced_pod_log = Mock()
+        fake_resp = Mock()
+        fake_resp.close = Mock()
+        fake_resp.release_conn = Mock()
+        fake_resp.stream = Mock(return_value=[
+            "Hello from Docker\n",
+            "\n",
+            "\n",
+            "Another log line\n",
+            "\n",
+            "Final log\n"
+        ])
 
-            #pod creating step
-            self.api.create_namespaced_pod.return_value = None
-            
-            #Checking pod status
-            mock_pod = Mock()
-            mock_pod.status.phase = "Running"
-            self.api.read_namespaced_pod.return_value = mock_pod
-            
-            # Printing at pod output
-            self.api.read_namespaced_pod_log.return_value = iter(["Hello from Docker\n"])
+        fake_api = Mock()
+        fake_api.read_namespaced_pod_log = Mock(return_value=fake_resp)
+        fake_api.read_namespaced_pod_log.__doc__ = ":param follow: bool"
 
-            # Wait for the pod to reach 'Running'
-            timeout = 60
-            start_time = time.time()
-            while time.time() - start_time < timeout:
-                pod = self.api.read_namespaced_pod(name=pod_name, namespace=self.namespace)
-                if pod.status.phase == "Running":
-                    break
-                time.sleep(2)
-            else:
-                self.fail("Pod did not reach 'Running' state within timeout")
+        w = Watch()
+        log_output = list(w.stream(
+            fake_api.read_namespaced_pod_log,
+            name="demo-bug",
+            namespace="default",
+            follow=True
+        ))
 
-            # Reading and streaming logs using Watch (mocked)
-            w = Watch()
-            log_output = []
-            #Mock logs used for this test
-            w.stream = Mock(return_value=[
-                        "Hello from Docker",
-                        "",
-                        "",
-                        "\n\n",
-                        "Another log line",
-                        "",
-                        "\n",
-                        "Final log"
-                    ])
-            for event in w.stream(self.api.read_namespaced_pod_log, name=pod_name, namespace=self.namespace, follow=True):
-                log_output.append(event)
-                print(event)
+        expected_log = [
+            "Hello from Docker",
+            "",
+            "",
+            "Another log line",
+            "",
+            "Final log"
+        ]
 
-            # Print outputs
-            print(f"Captured logs: {log_output}") 
-            # self.assertTrue(any("Hello from Docker" in line for line in log_output))
-            # self.assertTrue(any(line.strip() == "" for line in log_output), "No empty lines found in logs")
-            expected_log = [
-                "Hello from Docker",
-                "",
-                "",
-                "\n\n",
-                "Another log line",
-                "",
-                "\n",
-                "Final log"
-            ]
-            
-            self.assertEqual(log_output, expected_log, "Captured logs do not match expected logs")
-
-        except ApiException as e:
-            self.fail(f"Kubernetes API exception: {e}")
-        finally:
-            #checking pod is calling for delete
-            self.api.delete_namespaced_pod(name=pod_name, namespace=self.namespace)
-            self.api.delete_namespaced_pod.assert_called_once_with(name=pod_name, namespace=self.namespace)
+        self.assertEqual(log_output, expected_log)
+        fake_api.read_namespaced_pod_log.assert_called_once_with(
+            name="demo-bug",
+            namespace="default",
+            follow=True,
+            _preload_content=False
+        )
+        fake_resp.close.assert_called_once()
+        fake_resp.release_conn.assert_called_once()
 
     def test_watch_with_deserialize_param(self):
         """test watch.stream() deserialize param"""
@@ -651,12 +849,155 @@ class WatchTests(unittest.TestCase):
             self.assertIsInstance(e['object'], dict)
             self.assertEqual("test1", e['object']['metadata']['name'])
             self.assertEqual("1", e['object']['metadata']['resourceVersion'])
-    
+            w.stop()
+
         # verify the api is called twice
         fake_api.get_namespaces.assert_has_calls([
             call(_preload_content=False, watch=True),
             call(_preload_content=False, watch=True)
         ])
+
+    def test_watch_with_deserialize_false_skips_blank_lines(self):
+        fake_resp = Mock()
+        fake_resp.stream = Mock(return_value=[
+            '\n',
+            '{"type": "ADDED", "object": {"metadata": {"name": "test1"}}}\n',
+            '\n\n',
+            '{"type": "ADDED", "object": {"metadata": {"name": "test2"}}}\n',
+        ])
+        fake_api = Mock()
+        fake_api.get_namespaces = Mock(return_value=fake_resp)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        events = list(Watch().stream(
+            fake_api.get_namespaces, deserialize=False, timeout_seconds=1))
+
+        self.assertEqual([
+            {"type": "ADDED", "object": {"metadata": {"name": "test1"}}},
+            {"type": "ADDED", "object": {"metadata": {"name": "test2"}}},
+        ], events)
+
+    def test_watch_with_deserialize_false_honours_stop_on_blank_line(self):
+        """No event after a skipped blank line is yielded once stopped."""
+        w = Watch()
+
+        def stream(**_):
+            w.stop()
+            yield '\n'
+            yield ('{"type": "ADDED", "object": {"metadata": '
+                   '{"name": "test1", "resourceVersion": "1"}}}\n')
+
+        fake_resp = Mock()
+        fake_resp.stream = Mock(side_effect=stream)
+        fake_api = Mock()
+        fake_api.get_namespaces = Mock(return_value=fake_resp)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        events = list(w.stream(fake_api.get_namespaces, deserialize=False))
+
+        self.assertEqual([], events)
+        fake_api.get_namespaces.assert_called_once()
+
+    def test_watch_with_deserialize_false_tracks_resource_version(self):
+        """Reconnect from the last non-empty RV, not the initial one."""
+        first_resp = Mock()
+        first_resp.stream = Mock(return_value=[
+            '{"type": "ADDED", "object": {"metadata": {"name": "test1", '
+            '"resourceVersion": "2"}}}\n',
+            '{"type": "BOOKMARK", "object": {"metadata": '
+            '{"resourceVersion": "3"}}}\n',
+            '{"type": "MODIFIED", "object": {"metadata": {"name": "test1", '
+            '"resourceVersion": ""}}}\n',
+        ])
+        second_resp = Mock()
+        second_resp.stream = Mock(return_value=[
+            '{"type": "DELETED", "object": {"metadata": {"name": "test1", '
+            '"resourceVersion": "4"}}}\n',
+        ])
+        fake_api = Mock()
+        fake_api.get_namespaces = Mock(side_effect=[first_resp, second_resp])
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        w = Watch()
+        types = []
+        for e in w.stream(fake_api.get_namespaces, deserialize=False,
+                          resource_version="1"):
+            types.append(e['type'])
+            if e['type'] == 'DELETED':
+                w.stop()
+
+        self.assertEqual(['ADDED', 'BOOKMARK', 'MODIFIED', 'DELETED'], types)
+        fake_api.get_namespaces.assert_has_calls([
+            call(_preload_content=False, watch=True, resource_version="1"),
+            call(_preload_content=False, watch=True, resource_version="3"),
+        ])
+        self.assertEqual("4", w.resource_version)
+
+    def test_watch_without_return_type_tracks_resource_version(self):
+        """A list function without a return type, e.g. a lambda wrapper."""
+        first_resp = Mock()
+        first_resp.stream = Mock(return_value=[
+            '{"type": "ADDED", "object": {"metadata": {"name": "test1", '
+            '"resourceVersion": "2"}}}\n',
+            '{"type": "BOOKMARK", "object": {"metadata": '
+            '{"resourceVersion": "3"}}}\n',
+            '{"type": "MODIFIED", "object": {"metadata": {"name": "test1", '
+            '"resourceVersion": ""}}}\n',
+        ])
+        second_resp = Mock()
+        second_resp.stream = Mock(return_value=[
+            '{"type": "DELETED", "object": {"metadata": {"name": "test1", '
+            '"resourceVersion": "4"}}}\n',
+        ])
+        fake_api = Mock()
+        fake_api.get_namespaces = Mock(side_effect=[first_resp, second_resp])
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        w = Watch()
+        events = []
+        for e in w.stream(lambda **kw: fake_api.get_namespaces(**kw),
+                          resource_version="1"):
+            events.append(e)
+            if e['type'] == 'DELETED':
+                w.stop()
+
+        self.assertEqual(['ADDED', 'BOOKMARK', 'MODIFIED', 'DELETED'],
+                         [e['type'] for e in events])
+        self.assertEqual("test1", events[0]['object']['metadata']['name'])
+        fake_api.get_namespaces.assert_has_calls([
+            call(_preload_content=False, watch=True, resource_version="1"),
+            call(_preload_content=False, watch=True, resource_version="3"),
+        ])
+        self.assertEqual("4", w.resource_version)
+
+    def test_watch_with_deserialize_false_raises_on_error_event(self):
+        """410 retries once from the last event's RV; ERROR RV is ignored."""
+        for code, expected_rvs in ((410, ["1", "5"]), (500, ["1"])):
+            with self.subTest(code=code):
+                error = ('{"type": "ERROR", "object": {"metadata": '
+                         '{"resourceVersion": "9"}, "code": %d, "reason": '
+                         '"Gone", "message": "error message"}}\n' % code)
+                first_resp = Mock()
+                first_resp.stream = Mock(return_value=[
+                    '{"type": "ADDED", "object": {"metadata": {"name": '
+                    '"test1", "resourceVersion": "5"}}}\n', error])
+                retry_resp = Mock()
+                retry_resp.stream = Mock(return_value=[error])
+                fake_api = Mock()
+                fake_api.get_thing = Mock(
+                    side_effect=[first_resp, retry_resp])
+                w = Watch()
+
+                with self.assertRaises(ApiException) as ctx:
+                    list(w.stream(fake_api.get_thing, deserialize=False,
+                                  resource_version="1"))
+
+                self.assertEqual(code, ctx.exception.status)
+                self.assertEqual(
+                    [call(_preload_content=False, watch=True,
+                          resource_version=rv) for rv in expected_rvs],
+                    fake_api.get_thing.call_args_list)
+                self.assertEqual("5", w.resource_version)
     
 
 if __name__ == '__main__':

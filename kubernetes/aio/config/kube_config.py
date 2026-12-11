@@ -275,7 +275,8 @@ class KubeConfigLoader(object):
         id_token = parts[1]
         # Re-pad the unpadded JWT token
         id_token += (4 - len(id_token) % 4) * '='
-        jwt_attributes = json.loads(base64.b64decode(id_token).decode('utf8'))
+        jwt_attributes = json.loads(
+            base64.urlsafe_b64decode(id_token).decode('utf8'))
         expires = jwt_attributes.get('exp')
 
         if (
@@ -299,6 +300,8 @@ class KubeConfigLoader(object):
             # of an open NamedTemporaryFile, which cannot be reopened by path
             # on Windows while the original handle is still open.
             ssl_ca_cert = _create_temp_file_with_content(cert_auth_data)
+        elif 'idp-certificate-authority' in provider['config']:
+            ssl_ca_cert = provider['config']['idp-certificate-authority']
 
         requestor = OpenIDRequestor(
             provider['config']['client-id'],

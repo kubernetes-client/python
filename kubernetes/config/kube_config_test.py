@@ -13,12 +13,14 @@
 # limitations under the License.
 
 import base64
+import copy
 import datetime
 import io
 import json
 import os
 from pprint import pprint
 import shutil
+import ssl
 import tempfile
 import unittest
 from collections import namedtuple
@@ -36,6 +38,7 @@ from .kube_config import (ENV_KUBECONFIG_PATH_SEPARATOR, CommandTokenSource,
                           _create_temp_file_with_content,
                           _get_kube_config_loader,
                           _get_kube_config_loader_for_yaml_file,
+                          _partial_chain_context, _PartialChainAdapter,
                           list_kube_config_contexts, load_kube_config,
                           load_kube_config_from_dict, new_client_from_config, new_client_from_config_dict)
 
@@ -984,17 +987,114 @@ class TestKubeConfigLoader(BaseTestCase):
         self.assertEqual(TEST_OIDC_TOKEN, loader.token)
 
     @mock.patch('kubernetes.config.kube_config.OAuth2Session.refresh_token')
-    @mock.patch('kubernetes.config.kube_config.ApiClient.call_api')
+    @mock.patch('kubernetes.config.kube_config.OAuth2Session.get')
+    def test_oidc_refresh_api_key_hook(self, mock_call_api, mock_refresh):
+        now = datetime.datetime(2024, 1, 1, tzinfo=UTC)
+        skew = datetime.timedelta(minutes=5)
+
+        def token(expiry):
+            return "header.%s.signature" % _urlsafe_unpadded_b64encode(
+                json.dumps({'exp': int(expiry.timestamp())}))
+
+        mock_call_api.return_value = mock.Mock(
+            status_code=200, json=mock.Mock(return_value={
+                'token_endpoint': 'https://example.org/identity/token'}))
+
+        for lifetime in (datetime.timedelta(hours=1),
+                         skew + datetime.timedelta(seconds=1)):
+            with self.subTest(lifetime=lifetime):
+                mock_refresh.reset_mock()
+                mock_call_api.reset_mock()
+                persister = mock.Mock()
+                loader = KubeConfigLoader(
+                    config_dict=copy.deepcopy(self.TEST_KUBE_CONFIG),
+                    active_context="expired_oidc",
+                    config_persister=persister)
+                provider = loader._user['auth-provider']['config']
+                expiry = now + lifetime
+                provider.value['id-token'] = token(expiry)
+                config = Configuration()
+
+                with mock.patch(
+                        'kubernetes.config.kube_config.datetime',
+                        wraps=datetime) as clock:
+                    clock.datetime.now.return_value = now
+                    loader.load_and_set(config)
+                    self.assertEqual(expiry, loader.expiry)
+                    for _ in range(2):
+                        self.assertEqual(
+                            BEARER_TOKEN_FORMAT % token(expiry),
+                            config.get_api_key_with_prefix('BearerToken'))
+                    mock_refresh.assert_not_called()
+                    persister.assert_not_called()
+
+                    # The expiry skew applies once, not when storing expiry.
+                    clock.datetime.now.return_value = (
+                        expiry - skew - datetime.timedelta(seconds=1))
+                    config.get_api_key_with_prefix('BearerToken')
+                    mock_refresh.assert_not_called()
+
+                    for expired in (False, True):
+                        refresh_time = (expiry + datetime.timedelta(seconds=1)
+                                        if expired else expiry - skew)
+                        refreshed_expiry = refresh_time + lifetime
+                        refreshed_token = token(refreshed_expiry)
+                        mock_refresh.return_value = {
+                            'id_token': refreshed_token,
+                            'refresh_token': 'newtoken123'}
+                        previous_calls = mock_refresh.call_count
+                        clock.datetime.now.return_value = refresh_time
+                        self.assertEqual(
+                            BEARER_TOKEN_FORMAT % refreshed_token,
+                            config.get_api_key_with_prefix('BearerToken'))
+                        self.assertEqual(refreshed_expiry, loader.expiry)
+                        self.assertEqual(
+                            previous_calls + 1, mock_refresh.call_count)
+                        expiry = refreshed_expiry
+                        self.assertEqual(
+                            previous_calls + 1, persister.call_count)
+                        for _ in range(2):
+                            config.get_api_key_with_prefix('BearerToken')
+                        self.assertEqual(
+                            previous_calls + 1, mock_refresh.call_count)
+
+    def test_oidc_tracks_expiry_after_initial_refresh(self):
+        expiry = datetime.datetime.now(tz=UTC).replace(
+            microsecond=0) + datetime.timedelta(hours=1)
+        for claims in ({'exp': int(expiry.timestamp())}, {}):
+            with self.subTest(claims=claims):
+                refreshed_token = "header.%s.signature" % (
+                    _urlsafe_unpadded_b64encode(json.dumps(claims)))
+                loader = KubeConfigLoader(
+                    config_dict=copy.deepcopy(self.TEST_KUBE_CONFIG),
+                    active_context="expired_oidc")
+                loader.expiry = DATETIME_EXPIRY_PAST
+                config = Configuration()
+
+                def refresh(provider):
+                    provider['config'].value['id-token'] = refreshed_token
+
+                with mock.patch.object(
+                        loader, '_refresh_oidc', side_effect=refresh) as mocked:
+                    loader.load_and_set(config)
+                    if 'exp' in claims:
+                        self.assertEqual(expiry, loader.expiry)
+                    else:
+                        self.assertFalse(hasattr(loader, 'expiry'))
+                    for _ in range(2):
+                        self.assertEqual(
+                            BEARER_TOKEN_FORMAT % refreshed_token,
+                            config.get_api_key_with_prefix('BearerToken'))
+                    mocked.assert_called_once()
+
+    @mock.patch('kubernetes.config.kube_config.OAuth2Session.refresh_token')
+    @mock.patch('kubernetes.config.kube_config.OAuth2Session.get')
     def test_oidc_with_refresh(self, mock_ApiClient, mock_OAuth2Session):
         mock_response = mock.MagicMock()
-        type(mock_response).status = mock.PropertyMock(
-            return_value=200
-        )
-        type(mock_response).data = mock.PropertyMock(
-            return_value=json.dumps({
-                "token_endpoint": "https://example.org/identity/token"
-            })
-        )
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            "token_endpoint": "https://example.org/identity/token"
+        }
 
         mock_ApiClient.return_value = mock_response
 
@@ -1009,17 +1109,13 @@ class TestKubeConfigLoader(BaseTestCase):
         self.assertEqual("Bearer abc123", loader.token)
 
     @mock.patch('kubernetes.config.kube_config.OAuth2Session.refresh_token')
-    @mock.patch('kubernetes.config.kube_config.ApiClient.call_api')
+    @mock.patch('kubernetes.config.kube_config.OAuth2Session.get')
     def test_oidc_with_idp_ca_file_refresh(self, mock_ApiClient, mock_OAuth2Session):
         mock_response = mock.MagicMock()
-        type(mock_response).status = mock.PropertyMock(
-            return_value=200
-        )
-        type(mock_response).data = mock.PropertyMock(
-            return_value=json.dumps({
-                "token_endpoint": "https://example.org/identity/token"
-            })
-        )
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            "token_endpoint": "https://example.org/identity/token"
+        }
 
         mock_ApiClient.return_value = mock_response
 
@@ -1035,18 +1131,14 @@ class TestKubeConfigLoader(BaseTestCase):
         self.assertEqual("Bearer abc123", loader.token)
 
     @mock.patch('kubernetes.config.kube_config.OAuth2Session.refresh_token')
-    @mock.patch('kubernetes.config.kube_config.ApiClient.call_api')
+    @mock.patch('kubernetes.config.kube_config.OAuth2Session.get')
     def test_oidc_with_refresh_nocert(
             self, mock_ApiClient, mock_OAuth2Session):
         mock_response = mock.MagicMock()
-        type(mock_response).status = mock.PropertyMock(
-            return_value=200
-        )
-        type(mock_response).data = mock.PropertyMock(
-            return_value=json.dumps({
-                "token_endpoint": "https://example.org/identity/token"
-            })
-        )
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            "token_endpoint": "https://example.org/identity/token"
+        }
 
         mock_ApiClient.return_value = mock_response
 
@@ -1059,6 +1151,48 @@ class TestKubeConfigLoader(BaseTestCase):
         )
         self.assertTrue(loader._load_auth_provider_token())
         self.assertEqual("Bearer abc123", loader.token)
+
+    @mock.patch('kubernetes.config.kube_config.OAuth2Session.refresh_token',
+                autospec=True)
+    @mock.patch('kubernetes.config.kube_config.OAuth2Session.get',
+                autospec=True)
+    def test_oidc_refresh_partial_chain(
+            self, mock_get, mock_refresh_token):
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.json.return_value = {
+            "token_endpoint": "https://example.org/identity/token"
+        }
+        mock_refresh_token.return_value = {"id_token": "abc123",
+                                           "refresh_token": "newtoken123"}
+
+        for context, partial_chain in [
+                ("expired_oidc", True),
+                ("expired_oidc_with_idp_ca_file", True),
+                ("expired_oidc_nocert", False)]:
+            with self.subTest(context=context):
+                loader = KubeConfigLoader(
+                    config_dict=copy.deepcopy(self.TEST_KUBE_CONFIG),
+                    active_context=context,
+                )
+                self.assertTrue(loader._load_auth_provider_token())
+
+                # discovery and token refresh share one session
+                session = mock_get.call_args.args[0]
+                self.assertIs(session, mock_refresh_token.call_args.args[0])
+                adapter = session.get_adapter("https://example.org")
+                self.assertEqual(partial_chain,
+                                 isinstance(adapter, _PartialChainAdapter))
+                verify = mock_get.call_args.kwargs['verify']
+                self.assertEqual(
+                    mock_refresh_token.call_args.kwargs['verify'], verify)
+                if not partial_chain:
+                    self.assertIsNone(verify)
+
+    def test_partial_chain_context(self):
+        ssl_context = _partial_chain_context()
+        self.assertTrue(
+            ssl_context.verify_flags & ssl.VERIFY_X509_PARTIAL_CHAIN)
+        self.assertEqual(ssl.CERT_REQUIRED, ssl_context.verify_mode)
 
     def test_oidc_fails_if_contains_reserved_chars(self):
         loader = KubeConfigLoader(

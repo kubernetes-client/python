@@ -52,7 +52,12 @@ def _find_return_type(func):
     return ""
 
 
-def iter_resp_lines(resp):
+def iter_resp_lines(resp, *, yield_unterminated_line=False):
+    """Yield newline-terminated lines decoded as utf-8 from resp.
+
+    If yield_unterminated_line is True, data left in the buffer without a
+    trailing newline when the stream ends is yielded as a final line.
+    """
     buffer = bytearray()
     for segment in resp.stream(amt=None, decode_content=False):
 
@@ -82,6 +87,9 @@ def iter_resp_lines(resp):
             else:
                 yield ''  # Only print one empty line
             next_newline = buffer.find(b'\n')
+
+    if yield_unterminated_line and buffer:
+        yield buffer.decode("utf-8", errors="replace")
 
 
 class Watch:
@@ -133,6 +141,16 @@ class Watch:
         else:
             return 'watch'
 
+    def _track_raw_resource_version(self, event):
+        # Record the resource version of an event that was not
+        # deserialized, so that a reconnect resumes from the last event.
+        raw = event.get('object') if isinstance(event, dict) else None
+        metadata = raw.get('metadata') if isinstance(raw, dict) else None
+        rv = metadata.get('resourceVersion') \
+            if isinstance(metadata, dict) else None
+        if rv and event.get('type') != 'ERROR':
+            self.resource_version = rv
+
     def unmarshal_event(self, data, return_type):
         if not data or data.isspace():
             return None
@@ -141,6 +159,9 @@ class Watch:
             js['raw_object'] = js['object']
 
             if not return_type:
+                # The object stays a raw dict, e.g. for a lambda wrapper
+                # around a list function; still track its resource version.
+                self._track_raw_resource_version(js)
                 return js
 
             if js['type'] == 'BOOKMARK':
@@ -219,10 +240,19 @@ class Watch:
             resp = func(*args, **kwargs)
             self._resp = resp
             try:
+                # stop() may have been called while the request was in
+                # flight. Keep this check after storing self._resp: stop()
+                # sets _stop before reading _resp, so either this check sees
+                # the flag or stop() sees the response and shuts it down.
+                if self._stop:
+                    break
                 status = getattr(resp, 'status', None)
                 if isinstance(status, int) and not 200 <= status <= 299:
                     self._api_client.response_deserialize(resp, {})
-                for line in iter_resp_lines(resp):
+                # A watch event is complete only when terminated by a
+                # newline, but the last log line may not end with one.
+                for line in iter_resp_lines(
+                        resp, yield_unterminated_line=watch_arg == "follow"):
                     # unmarshal when we are receiving events from watch,
                     # return raw string when we are streaming log
                     if watch_arg == "watch":
@@ -230,10 +260,15 @@ class Watch:
                             event = self.unmarshal_event(line, return_type)
                         else:
                             # Only do basic JSON parsing, no deserialize
-                            event = json.loads(line)
+                            # Blank lines are not events.
+                            event = json.loads(line) \
+                                if line and not line.isspace() else None
+                            self._track_raw_resource_version(event)
                         if isinstance(event, dict) \
                                 and event['type'] == 'ERROR':
-                            obj = event['raw_object']
+                            # 'object' of an ERROR event is never
+                            # deserialized, so it is the raw Status dict.
+                            obj = event['object']
                             # Current request expired, let's retry, (if enabled)
                             # but only if we have not already retried.
                             if not disable_retries and not retry_after_410 and \
@@ -245,7 +280,9 @@ class Watch:
                                     obj['reason'], obj['message'])
                                 raise client.rest.ApiException(
                                     status=obj['code'], reason=reason)
-                        else:
+                        elif event is not None:
+                            # unmarshal_event returns None for blank or
+                            # undecodable lines; skip them.
                             retry_after_410 = False
                             yield event
                     else:
@@ -255,6 +292,12 @@ class Watch:
                             yield ''  # Only yield one empty line  
                     if self._stop:
                         break
+            except Exception:
+                # An error after stop was requested is not a failure:
+                # stop() shuts the connection down, so the read fails.
+                if not self._stop:
+                    raise
+                break
             finally:
                 resp.close()
                 resp.release_conn()
