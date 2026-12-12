@@ -18,6 +18,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kubernetes.utils import create_from_dict
 from kubernetes.utils.create_from_yaml import create_from_directory
 
 # kubernetes.utils re-exports the create_from_yaml function under the same
@@ -59,3 +60,41 @@ class TestCreateFromDirectoryOrder(unittest.TestCase):
                 create_from_directory(None, yaml_dir=yaml_dir)
 
         self.assertEqual(sorted(names), applied)
+
+
+def config_map(**metadata):
+    return {
+        'apiVersion': 'v1',
+        'kind': 'ConfigMap',
+        'metadata': {'name': 'demo', **metadata},
+        'data': {'key': 'value'},
+    }
+
+
+class CreateFromDictApplyTest(unittest.TestCase):
+
+    def apply(self, data, **kwargs):
+        with mock.patch('kubernetes.dynamic.client.DynamicClient') as dynamic:
+            create_from_dict(mock.Mock(), data, apply=True, **kwargs)
+        return dynamic.return_value.resources.get.return_value \
+            .server_side_apply
+
+    def test_apply_uses_manifest_namespace(self):
+        server_side_apply = self.apply(config_map(namespace='team-a'))
+        self.assertEqual(
+            server_side_apply.call_args.kwargs['namespace'], 'team-a')
+
+    def test_apply_manifest_namespace_overrides_argument(self):
+        server_side_apply = self.apply(
+            config_map(namespace='team-a'), namespace='team-b')
+        self.assertEqual(
+            server_side_apply.call_args.kwargs['namespace'], 'team-a')
+
+    def test_apply_falls_back_to_namespace_argument(self):
+        server_side_apply = self.apply(config_map(), namespace='team-b')
+        self.assertEqual(
+            server_side_apply.call_args.kwargs['namespace'], 'team-b')
+
+
+if __name__ == '__main__':
+    unittest.main()
