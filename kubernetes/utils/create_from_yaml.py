@@ -257,6 +257,9 @@ def create_from_yaml_single_item(
     if apply is True:
         from kubernetes.dynamic.client import DynamicClient
 
+        if "namespace" in yml_object["metadata"]:
+            kwargs["namespace"] = yml_object["metadata"]["namespace"]
+
         apply_client = DynamicClient(k8s_client).resources.get(
             api_version=yml_object["apiVersion"], kind=kind
         )
