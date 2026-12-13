@@ -33,6 +33,10 @@ an existing lock first becomes the leader and remains so until it keeps renewing
 lease.
 """
 
+# Renew attempts still running, by id of their lock. An attempt keeps its
+# lock alive until it removes its own entry, so the id cannot be reused.
+_renew_attempts = {}
+
 
 class LeaderElection:
     def __init__(self, election_config):
@@ -78,6 +82,14 @@ class LeaderElection:
         logger.info("{} is a follower".format(self.election_config.lock.identity))
         retry_period = self.election_config.retry_period
 
+        # A renew attempt that outlived renew_deadline in an earlier election
+        # on this lock may still be waiting on its request. Let it finish
+        # first, so that it does not race with the attempts below.
+        attempt = _renew_attempts.get(id(self.election_config.lock))
+        if attempt is not None:
+            logger.info("Waiting for the renew attempt left from the last run")
+            attempt.join()
+
         while True:
             succeeded = self.try_acquire_or_renew()
 
@@ -91,7 +103,7 @@ class LeaderElection:
         logger.info("Leader has entered renew loop and will try to update lease continuously")
 
         retry_period = self.election_config.retry_period
-        renew_deadline = self.election_config.renew_deadline * 1000
+        renew_deadline = self.election_config.renew_deadline
 
         while True:
             # onstarted_leading raised, so stop renewing a lease that no longer
@@ -99,15 +111,21 @@ class LeaderElection:
             if leading_failed is not None and leading_failed.is_set():
                 return
 
-            timeout = int(time.time() * 1000) + renew_deadline
+            deadline = time.monotonic() + renew_deadline
             succeeded = False
 
-            while int(time.time() * 1000) < timeout:
-                succeeded = self.try_acquire_or_renew()
+            while time.monotonic() < deadline:
+                succeeded = self.try_renew(deadline)
 
+                # The attempt is still running at the deadline. Stop leading
+                # now instead of sleeping or starting another attempt.
+                if succeeded is None:
+                    logger.info("Renew request hung past renew_deadline")
+                    return
                 if succeeded:
                     break
-                time.sleep(retry_period)
+                remaining = deadline - time.monotonic()
+                time.sleep(max(min(retry_period, remaining), 0))
 
             if succeeded:
                 time.sleep(retry_period)
@@ -115,6 +133,40 @@ class LeaderElection:
 
             # failed to renew, return
             return
+
+    def try_renew(self, deadline):
+        # The lock request can hang without a reply, as the client sets no
+        # request timeout by default. Run the attempt in its own thread and
+        # wait for it only until the renew deadline, so a hung request cannot
+        # keep this candidate leading past it.
+        # deadline is a time.monotonic() value. Returns None if the attempt is
+        # still running at the deadline.
+        key = id(self.election_config.lock)
+        outcome = []
+
+        def attempt():
+            try:
+                outcome.append(self.try_acquire_or_renew())
+            except BaseException as e:
+                outcome.append(e)
+            finally:
+                if _renew_attempts.get(key) is threading.current_thread():
+                    _renew_attempts.pop(key, None)
+
+        thread = threading.Thread(target=attempt, daemon=True)
+        _renew_attempts[key] = thread
+        try:
+            thread.start()
+        except BaseException:
+            _renew_attempts.pop(key, None)
+            raise
+        thread.join(max(deadline - time.monotonic(), 0))
+
+        if thread.is_alive():
+            return None
+        if isinstance(outcome[0], BaseException):
+            raise outcome[0]
+        return outcome[0]
 
     def try_acquire_or_renew(self):
         now_timestamp = time.time()
