@@ -17,7 +17,7 @@ import inspect
 import json
 import pydoc
 from collections.abc import Callable, Iterator
-from typing import Any, Generic, Literal, ParamSpec, Protocol, TypeVar, overload
+from typing import cast, Any, Generic, Literal, ParamSpec, Protocol, TypeVar, overload
 from typing_extensions import TypedDict, NotRequired
 
 from kubernetes import client
@@ -38,7 +38,7 @@ _T = TypeVar("_T")
 _P = ParamSpec("_P")
 
 
-def _find_return_type(func) -> type[object] | str:
+def _find_return_type(func: Callable[..., Any]) -> type[object] | str:
     return_type = inspect.signature(func).return_annotation
     if (
         return_type is not inspect.Signature.empty
@@ -57,7 +57,7 @@ def _find_return_type(func) -> type[object] | str:
     return ""
 
 
-def iter_resp_lines(resp, *, yield_unterminated_line=False):
+def iter_resp_lines(resp: Any, *, yield_unterminated_line: bool=False) -> Iterator[str]:
     """Yield newline-terminated lines decoded as utf-8 from resp.
 
     If yield_unterminated_line is True, data left in the buffer without a
@@ -133,7 +133,7 @@ class Watch:
             except Exception:
                 pass
 
-    def get_return_type(self, func) -> type[Any] | str:
+    def get_return_type(self, func: Callable[..., Any]) -> type[Any] | str:
         if self._raw_return_type:
             return self._raw_return_type
         return_type = _find_return_type(func)
@@ -144,10 +144,10 @@ class Watch:
             item_type_name = return_type_name[:-len(TYPE_LIST_SUFFIX)]
             if isinstance(return_type, str):
                 return item_type_name
-            return getattr(client.models, item_type_name)
+            return cast(str, getattr(client.models, item_type_name))
         return return_type
 
-    def get_watch_argument_name(self, func) -> Literal['follow', 'watch']:
+    def get_watch_argument_name(self, func: Callable[..., Any]) -> Literal['follow', 'watch']:
         if (
             'follow' in inspect.signature(func).parameters
             or PYDOC_FOLLOW_PARAM in (pydoc.getdoc(func) or '')
@@ -156,7 +156,7 @@ class Watch:
         else:
             return 'watch'
 
-    def _track_raw_resource_version(self, event):
+    def _track_raw_resource_version(self, event: Any) -> None:
         # Record the resource version of an event that was not
         # deserialized, so that a reconnect resumes from the last event.
         raw = event.get('object') if isinstance(event, dict) else None
@@ -331,7 +331,7 @@ class Watch:
                             else:
                                 reason = "%s: %s" % (
                                     obj['reason'], obj['message'])
-                                raise client.rest.ApiException(
+                                raise client.exceptions.ApiException(
                                     status=obj['code'], reason=reason)
                         elif event is not None:
                             # unmarshal_event returns None for blank or
