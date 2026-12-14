@@ -108,7 +108,9 @@ class InClusterConfigLoader(object):
             self.token_expires_at = monotonic() + self._token_refresh_period
 
 
-def load_incluster_config(client_configuration=None, try_refresh_token=True):
+def load_incluster_config(
+        client_configuration: Configuration | None = None,
+        try_refresh_token: bool = True) -> None:
     """
     Use the service account kubernetes gives to pods to connect to kubernetes
     cluster. It's intended for clients that expect to be running inside a pod
