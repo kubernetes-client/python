@@ -16,7 +16,7 @@ import random
 import time
 from typing import Callable, TypeVar
 
-from ._retry_base import (
+from kubernetes.base.retry import (
     Backoff,
     DEFAULT_BACKOFF,
     DEFAULT_RETRY,

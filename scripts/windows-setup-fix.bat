@@ -1,10 +1,8 @@
-REM Install python client in Windows.
-REM Windows doesn't have symbolic link that this repo uses.
-REM This batch script provides a workaround for symbolic link by copying the folders over.
-
- (	python --version>nul 2>&1 && (
-	echo "Python environment found."
-	)
-	python --version
-	copy ..\kubernetes\base\* ..\kubernetes\
-	cd .. && python setup.py install )
+@echo off
+REM Shared helpers are regular packages; no symbolic-link workaround is needed.
+setlocal
+pushd "%~dp0.." || exit /b 1
+py -m pip install .
+set "install_result=%errorlevel%"
+popd
+exit /b %install_result%

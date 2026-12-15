@@ -12,6 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
+import shlex
+import sys
 from unittest import IsolatedAsyncioTestCase
 
 from .google_auth import google_auth_credentials
@@ -21,10 +24,15 @@ class TestGoogleAuth(IsolatedAsyncioTestCase):
 
     async def test_google_auth_credentials(self):
 
+        credentials = json.dumps({
+            'credential': {
+                'access_token': 'token',
+                'token_expiry': '2001.01.01T00:00:00Z',
+            },
+        })
         provider = {
-            'cmd-path': '/bin/echo',
-            'cmd-args': '{\\"credential\\": {\\"access_token\\": \\"token\\", '
-                        '\\"token_expiry\\": \\"2001.01.01T00:00:00Z\\"}}'
+            'cmd-path': sys.executable,
+            'cmd-args': shlex.join(['-c', f'print({credentials!r})']),
         }
 
         ret = await google_auth_credentials(provider)
