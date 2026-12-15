@@ -12,11 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import inspect
 import json
 import ssl
 from unittest import IsolatedAsyncioTestCase
 
+import aiohttp
 from aiohttp import web
 
 from kubernetes.aio.client import (
@@ -51,6 +53,8 @@ class GeneratedAsyncApiTest(IsolatedAsyncioTestCase):
         self.websocket_protocol = 'v4.channel.k8s.io'
         self.websocket_messages = (b'\x01remote output',)
         self.negotiated_websocket_protocol = None
+        self.response_released = asyncio.Event()
+        self.response_released.set()
         app = web.Application()
         app.router.add_route('*', '/{path:.*}', self._handle_request)
         self.runner = web.AppRunner(app)
@@ -64,12 +68,14 @@ class GeneratedAsyncApiTest(IsolatedAsyncioTestCase):
         self.api_client = ApiClient(self.configuration)
 
     async def asyncTearDown(self):
+        self.response_released.set()
         await self.api_client.close()
         await self.runner.cleanup()
 
     async def _handle_request(self, request):
         body = await request.read()
         self.requests.append((request, body))
+        await self.response_released.wait()
         if request.path.endswith('/exec'):
             response = web.WebSocketResponse(
                 protocols=(self.websocket_protocol,),
@@ -153,6 +159,39 @@ class GeneratedAsyncApiTest(IsolatedAsyncioTestCase):
         self.assertEqual([], namespaces.items)
         self.assertEqual(2, len(self.requests))
         self.assertIsNone(self.api_client.rest_client.retry_client)
+
+    async def test_request_timeout_accepts_total_and_connect_read_pair(self):
+        for timeout in (5, (5, 10)):
+            with self.subTest(timeout=timeout):
+                namespaces = await CoreV1Api(self.api_client).list_namespace(
+                    _request_timeout=timeout,
+                )
+
+                self.assertEqual([], namespaces.items)
+
+    async def test_request_timeout_pair_limits_response_read(self):
+        self.response_released.clear()
+
+        with self.assertRaises(aiohttp.SocketTimeoutError):
+            await asyncio.wait_for(
+                CoreV1Api(self.api_client).list_namespace(
+                    _request_timeout=(60, 0.1),
+                ),
+                2,
+            )
+
+    async def test_request_timeout_keeps_aiohttp_client_timeout(self):
+        self.response_released.clear()
+        dynamic = DynamicClient(self.api_client)
+
+        with self.assertRaises(aiohttp.SocketTimeoutError):
+            await asyncio.wait_for(
+                dynamic.request(
+                    'get', '/version', serialize=False,
+                    _request_timeout=aiohttp.ClientTimeout(sock_read=0.1),
+                ),
+                2,
+            )
 
     async def test_delete_job_accepts_job_and_status_responses(self):
         responses = (
