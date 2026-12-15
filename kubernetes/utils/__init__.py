@@ -26,6 +26,9 @@ from .retry import (Backoff, DEFAULT_BACKOFF, DEFAULT_RETRY,
                     retry_after_max_retries, retry_on_conflict,
                     retry_after_seconds)
 from .keepalive import tcp_keepalive_socket_options
+from .resource_quota import (ResourceChangeKind, ResourceDiff,
+                             compare_resource_quotas, get_resource_list_diff,
+                             resource_quotas_equal)
 
 __all__ = [
     "FailToCreateError",
@@ -52,4 +55,9 @@ __all__ = [
     "retry_on_conflict",
     "retry_after_seconds",
     "tcp_keepalive_socket_options",
+    "ResourceChangeKind",
+    "ResourceDiff",
+    "compare_resource_quotas",
+    "get_resource_list_diff",
+    "resource_quotas_equal",
 ]
