@@ -206,7 +206,13 @@ class RESTClientObject:
         post_params = post_params or {}
         headers = CIMultiDict(headers or {})
         # url already contains the URL query string
-        timeout = _request_timeout or 5 * 60
+        if isinstance(_request_timeout, tuple) and len(_request_timeout) == 2:
+            timeout = aiohttp.ClientTimeout(
+                connect=_request_timeout[0],
+                sock_read=_request_timeout[1],
+            )
+        else:
+            timeout = _request_timeout or 5 * 60
 
         if 'Content-Type' not in headers:
             headers['Content-Type'] = 'application/json'

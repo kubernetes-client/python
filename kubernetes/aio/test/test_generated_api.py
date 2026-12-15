@@ -401,3 +401,49 @@ class GeneratedAsyncApiTest(IsolatedAsyncioTestCase):
             'resource_version',
             inspect.signature(V1ObjectMeta).parameters,
         )
+
+    async def test_default_request_timeout_used_and_overridable(self):
+        self.configuration.request_timeout = 15
+        seen_timeouts = []
+        original_request = self.api_client.rest_client.request
+
+        async def recording_request(*args, **kwargs):
+            seen_timeouts.append(kwargs.get('_request_timeout'))
+            return await original_request(*args, **kwargs)
+
+        self.api_client.rest_client.request = recording_request
+        try:
+            await CoreV1Api(self.api_client).list_namespace()
+            await CoreV1Api(self.api_client).list_namespace(_request_timeout=3)
+        finally:
+            self.api_client.rest_client.request = original_request
+
+        self.assertEqual([15, 3], seen_timeouts)
+
+    async def test_default_tuple_request_timeout_enforced_by_async_transport(self):
+        import asyncio
+        self.configuration.request_timeout = (0.5, 0.05)
+
+        async def slow_handler(request):
+            await asyncio.sleep(0.2)
+            return web.json_response(self.response)
+
+        app = web.Application()
+        app.router.add_route('*', '/{path:.*}', slow_handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, '127.0.0.1', 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+
+        orig_host = self.configuration.host
+        self.configuration.host = f'http://127.0.0.1:{port}'
+        try:
+            with self.assertRaises(asyncio.TimeoutError):
+                await CoreV1Api(self.api_client).list_namespace()
+
+            result = await CoreV1Api(self.api_client).list_namespace(_request_timeout=2)
+            self.assertEqual('NamespaceList', result.kind)
+        finally:
+            self.configuration.host = orig_host
+            await runner.cleanup()
