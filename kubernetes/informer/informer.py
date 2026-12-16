@@ -24,6 +24,8 @@ import math
 import random
 import threading
 import time
+from collections.abc import Callable
+from typing import Any
 
 from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
@@ -60,7 +62,7 @@ _WATCH_CLOSED_ERRORS = (ProtocolError, ReadTimeoutError)
 _VERY_SHORT_WATCH = 1.0
 
 
-def _list_items_and_resource_version(resp):
+def _list_items_and_resource_version(resp: Any) -> tuple[list[Any], str | None]:
     """Return the items and resourceVersion of a list response.
 
     Supports both generated model objects and the plain dicts returned by
@@ -112,13 +114,13 @@ class SharedInformer:
 
     def __init__(
         self,
-        list_func,
-        namespace=None,
-        resync_period=0,
-        label_selector=None,
-        field_selector=None,
-        key_func=None,
-    ):
+        list_func: Callable[..., Any],
+        namespace: str | None = None,
+        resync_period: float = 0,
+        label_selector: str | None = None,
+        field_selector: str | None = None,
+        key_func: Callable[[Any], str] | None = None,
+    ) -> None:
         self._list_func = list_func
         self._namespace = namespace
         self._resync_period = resync_period
@@ -126,15 +128,21 @@ class SharedInformer:
         self._field_selector = field_selector
 
         self._cache = ObjectCache(key_func=key_func)
-        self._handlers = {ADDED: [], MODIFIED: [], DELETED: [], BOOKMARK: [], ERROR: []}
+        self._handlers: dict[str, list[Callable[[Any], Any]]] = {
+            ADDED: [],
+            MODIFIED: [],
+            DELETED: [],
+            BOOKMARK: [],
+            ERROR: [],
+        }
         self._handler_lock = threading.Lock()
 
-        self._watch = None
-        self._thread = None
+        self._watch: Watch | None = None
+        self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         # RV of the last list or processed watch event (an event dropped on
         # stop is not processed); None forces a full re-list.
-        self._resource_version = None
+        self._resource_version: str | int | None = None
         # Guards _synced; notified after each list and by stop() after it
         # sets _stop_event.
         self._sync_cond = threading.Condition()
@@ -145,11 +153,11 @@ class SharedInformer:
     # ---------------------------------------------------------------- #
 
     @property
-    def cache(self):
+    def cache(self) -> ObjectCache:
         """The :class:`ObjectCache` maintained by this informer."""
         return self._cache
 
-    def has_synced(self):
+    def has_synced(self) -> bool:
         """Return True once the initial list has been applied.
 
         The informer is synced when the objects of a full list are in
@@ -160,7 +168,7 @@ class SharedInformer:
         """
         return self._synced
 
-    def wait_for_sync(self, timeout=None):
+    def wait_for_sync(self, timeout: float | None = None) -> bool:
         """Block until the informer has synced (see :meth:`has_synced`).
 
         Returns True once synced.  Returns False when *timeout* seconds pass
@@ -183,7 +191,9 @@ class SharedInformer:
                 lambda: self._synced or self._stop_event.is_set(), timeout)
             return self._synced
 
-    def add_event_handler(self, event_type, handler):
+    def add_event_handler(
+        self, event_type: str, handler: Callable[[Any], Any]
+    ) -> None:
         """Register a callback for a specific event type.
 
         Parameters
@@ -205,7 +215,9 @@ class SharedInformer:
         with self._handler_lock:
             self._handlers[event_type].append(handler)
 
-    def remove_event_handler(self, event_type, handler):
+    def remove_event_handler(
+        self, event_type: str, handler: Callable[[Any], Any]
+    ) -> None:
         """Deregister a previously registered *handler*.
 
         No-op if *handler* is not registered.
@@ -216,7 +228,7 @@ class SharedInformer:
             except (KeyError, ValueError):
                 pass
 
-    def start(self):
+    def start(self) -> None:
         """Start the background watch loop in a daemon thread.
 
         Calling :meth:`start` more than once without an intervening
@@ -232,7 +244,7 @@ class SharedInformer:
         )
         self._thread.start()
 
-    def stop(self):
+    def stop(self) -> None:
         """Ask the background watch loop to stop and join the thread.
 
         When called from an event handler, it returns without waiting for
@@ -260,7 +272,7 @@ class SharedInformer:
     # Internal helpers                                                  #
     # ---------------------------------------------------------------- #
 
-    def _build_kwargs(self):
+    def _build_kwargs(self) -> dict[str, Any]:
         kw = {}
         if self._namespace is not None:
             kw["namespace"] = self._namespace
@@ -270,7 +282,7 @@ class SharedInformer:
             kw["field_selector"] = self._field_selector
         return kw
 
-    def _fire(self, event_type, obj):
+    def _fire(self, event_type: str, obj: Any) -> None:
         """Execute all registered callbacks for *event_type*, passing *obj*.
 
         Callbacks are invoked sequentially on the informer's background thread.
@@ -287,7 +299,7 @@ class SharedInformer:
                     "Exception in informer handler for %s", event_type
                 )
 
-    def _initial_list(self):
+    def _initial_list(self) -> None:
         """List all objects and populate the cache, firing ADDED/MODIFIED/DELETED events.
 
         On the first call (empty cache) every returned item fires ADDED.
@@ -302,13 +314,13 @@ class SharedInformer:
         items, rv = _list_items_and_resource_version(resp)
 
         # Build key → item map for incoming items.
-        new_items_map = {}
+        new_items_map: dict[str, Any] = {}
         for item in items:
             key = self._cache._key_func(item)
             new_items_map[key] = item
 
         # Snapshot the old keys before replacing the cache.
-        old_keys = set(self._cache.list_keys())
+        old_keys: set[str] = set(self._cache.list_keys())
 
         # Fire DELETED for items no longer present in the new list.
         for key in old_keys:
@@ -332,7 +344,7 @@ class SharedInformer:
             self._synced = True
             self._sync_cond.notify_all()
 
-    def _run_loop(self):
+    def _run_loop(self) -> None:
         """Background loop: list then watch, reconnect on errors.
 
         After a watch error, including 410 Gone, the loop waits with an
@@ -400,6 +412,7 @@ class SharedInformer:
             stream_closed = False
             got_event = False
             watch_start = time.monotonic()
+            watch_end = watch_start
             try:
                 for event in self._watch.stream(self._list_func, **kw):
                     if self._stop_event.is_set():
