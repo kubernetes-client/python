@@ -14,11 +14,10 @@
 
 """Thread-safe in-memory store for the Kubernetes informer."""
 
-from __future__ import annotations
-
+import builtins
 import threading
 from collections.abc import Callable, Iterable
-from typing import Any, List
+from typing import Any
 
 
 def _meta_namespace_key(obj: Any) -> str:
@@ -79,12 +78,12 @@ class ObjectCache:
 
     # --- public read API ---
 
-    def list(self) -> list[Any]:
+    def list(self) -> builtins.list[Any]:
         """Return a snapshot list of all cached objects."""
         with self._rlock:
             return list(self._objects.values())
 
-    def list_keys(self) -> List[str]:
+    def list_keys(self) -> builtins.list[str]:
         """Return a snapshot list of all cache keys."""
         with self._rlock:
             return list(self._objects.keys())
