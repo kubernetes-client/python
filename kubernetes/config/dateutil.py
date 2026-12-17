@@ -20,9 +20,16 @@ import re
 class TimezoneInfo(datetime.tzinfo):
     def __init__(self, h, m):
         self._name = "UTC"
-        if h != 0 and m != 0:
-            self._name += "%+03d:%2d" % (h, m)
-        self._delta = datetime.timedelta(hours=h, minutes=math.copysign(m, h))
+        if h != 0 or m != 0:
+            sign = "-" if (h < 0 or m < 0 or math.copysign(1, h) < 0) else "+"
+            self._name += "%s%02d:%02d" % (sign, abs(h), abs(m))
+        if h != 0:
+            minutes = math.copysign(abs(m), h)
+        elif math.copysign(1, h) < 0:
+            minutes = -abs(m)
+        else:
+            minutes = m
+        self._delta = datetime.timedelta(hours=h, minutes=minutes)
 
     def utcoffset(self, dt):
         return self._delta
@@ -86,6 +93,8 @@ def parse_rfc3339(s):
             hour *= -1
         if tz_groups[2]:
             minute = int(tz_groups[2])
+            if tz_groups[0] == "-":
+                minute *= -1
         tz = TimezoneInfo(hour, minute)
     
     try:

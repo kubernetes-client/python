@@ -13,7 +13,7 @@
 # limitations under the License.
 
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .dateutil import UTC, TimezoneInfo, format_rfc3339, parse_rfc3339
 
@@ -53,6 +53,12 @@ class DateUtilTest(unittest.TestCase):
                                  2017, 7, 25, 1, 44, 21, 5000)
         self._parse_rfc3339_test("2017-07-25T04:44:21.005-03:00",
                                  2017, 7, 25, 7, 44, 21, 5000)
+        self._parse_rfc3339_test("2017-07-25T04:44:21.005+00:30",
+                                 2017, 7, 25, 4, 14, 21, 5000)
+        self._parse_rfc3339_test("2017-07-25T04:44:21.005-00:30",
+                                 2017, 7, 25, 5, 14, 21, 5000)
+        self.assertEqual(TimezoneInfo(0, -30).utcoffset(None),
+                         timedelta(minutes=-30))
 
     def test_format_rfc3339(self):
         self.assertEqual(
