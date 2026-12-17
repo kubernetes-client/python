@@ -49,7 +49,10 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
     ValueError on invalid or unknown input
     """
     if isinstance(quantity, (int, float, Decimal)):
-        return Decimal(quantity)
+        val = Decimal(quantity)
+        if not val.is_finite():
+            raise ValueError("Invalid number format: {}".format(quantity))
+        return val
 
     quantity = str(quantity)
     number: str | Decimal = quantity
@@ -64,6 +67,8 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
 
     try:
         number = Decimal(number)
+        if not number.is_finite():
+            raise ValueError("Invalid number format: {}".format(number))
     except InvalidOperation:
         raise ValueError("Invalid number format: {}".format(number))
 
