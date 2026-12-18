@@ -1,0 +1,61 @@
+# Copyright 2026 The Kubernetes Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import importlib
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from kubernetes.utils.create_from_yaml import create_from_directory
+
+# kubernetes.utils re-exports the create_from_yaml function under the same
+# name as the module that defines it, so reach the module directly to patch
+# the function create_from_directory calls.
+create_from_yaml_module = importlib.import_module(
+    'kubernetes.utils.create_from_yaml')
+
+
+class TestCreateFromDirectoryOrder(unittest.TestCase):
+
+    def test_files_are_applied_in_sorted_order(self):
+        names = [
+            '03-service.yaml',
+            '00-namespace.yaml',
+            '02-customresource.yaml',
+            '01-crd.yaml',
+        ]
+        with tempfile.TemporaryDirectory() as yaml_dir:
+            for name in names:
+                with open(os.path.join(yaml_dir, name), 'w') as f:
+                    f.write('apiVersion: v1\nkind: ConfigMap\n'
+                            'metadata:\n  name: x\n')
+
+            applied = []
+
+            def fake_create_from_yaml(k8s_client, yaml_file=None, *args, **kwargs):
+                applied.append(os.path.basename(str(yaml_file)))
+                return []
+
+            # Directory entries come back from the filesystem in an arbitrary
+            # order. Pin that order to the reverse of the sorted one so the
+            # assertion does not depend on the filesystem.
+            filesystem_order = sorted(names, reverse=True)
+            with mock.patch('os.listdir', return_value=filesystem_order), \
+                    mock.patch.object(
+                        create_from_yaml_module, 'create_from_yaml',
+                        fake_create_from_yaml):
+                create_from_directory(None, yaml_dir=yaml_dir)
+
+        self.assertEqual(sorted(names), applied)
