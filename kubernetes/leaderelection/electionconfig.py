@@ -12,19 +12,55 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import sys
 import logging
+import sys
+from collections.abc import Callable
+from typing import Any, Literal, Protocol
+
+from kubernetes.client.exceptions import ApiException
+
+from .leaderelectionrecord import LeaderElectionRecord
+
 logger = logging.getLogger("leaderelection")
+
+
+class ResourceLock(Protocol):
+    name: str
+    namespace: str
+    identity: str
+
+    def get(
+        self, name: str, namespace: str
+    ) -> (
+        tuple[Literal[True], LeaderElectionRecord | None]
+        | tuple[Literal[False], ApiException]
+    ): ...
+
+    def create(
+        self, name: str, namespace: str, election_record: LeaderElectionRecord
+    ) -> bool: ...
+
+    def update(
+        self, name: str, namespace: str, updated_record: LeaderElectionRecord
+    ) -> bool: ...
 
 
 class Config:
     # Validate config, exit if an error is detected
-    def __init__(self, lock, lease_duration, renew_deadline, retry_period, onstarted_leading, onstopped_leading):
-        self.jitter_factor = 1.2
+    def __init__(
+        self,
+        lock: ResourceLock,
+        lease_duration: float,
+        renew_deadline: float,
+        retry_period: float,
+        onstarted_leading: Callable[[], Any],
+        onstopped_leading: Callable[[], Any] | None,
+    ) -> None:
+        self.jitter_factor: float = 1.2
 
         if lock is None:
             sys.exit("lock cannot be None")
-        self.lock = lock
+        self.lock: ResourceLock = lock
 
         if lease_duration <= renew_deadline:
             sys.exit("lease_duration must be greater than renew_deadline")
@@ -41,19 +77,20 @@ class Config:
         if retry_period < 1:
             sys.exit("retry_period must be greater than one")
 
-        self.lease_duration = lease_duration
-        self.renew_deadline = renew_deadline
-        self.retry_period = retry_period
+        self.lease_duration: float = lease_duration
+        self.renew_deadline: float = renew_deadline
+        self.retry_period: float = retry_period
 
         if onstarted_leading is None:
             sys.exit("callback onstarted_leading cannot be None")
-        self.onstarted_leading = onstarted_leading
+        self.onstarted_leading: Callable[[], Any] = onstarted_leading
 
+        self.onstopped_leading: Callable[[], Any]
         if onstopped_leading is None:
             self.onstopped_leading = self.on_stoppedleading_callback
         else:
             self.onstopped_leading = onstopped_leading
 
     # Default callback for when the current candidate if a leader, stops leading
-    def on_stoppedleading_callback(self):
-        logger.info("stopped leading".format(self.lock.identity))
+    def on_stoppedleading_callback(self) -> None:
+        logger.info("stopped leading")
