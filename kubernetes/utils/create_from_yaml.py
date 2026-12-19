@@ -81,9 +81,13 @@ def create_from_directory(
     elif not os.path.isdir(yaml_dir):
         raise ValueError("`yaml_dir` argument must be a path to directory")
 
+    # os.listdir order is arbitrary and can differ between filesystems and
+    # machines. Sort the names so a directory of manifests is applied in the
+    # same order every time, which is what the common 00-, 01- filename
+    # prefixes are for.
     files = [
         os.path.join(yaml_dir, i)
-        for i in os.listdir(yaml_dir)
+        for i in sorted(os.listdir(yaml_dir))
         if os.path.isfile(os.path.join(yaml_dir, i))
     ]
     if not files:
