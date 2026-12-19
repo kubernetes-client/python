@@ -13,13 +13,15 @@
 # limitations under the License.
 
 import datetime
-import sys
-import time
 import json
-import threading
-from .leaderelectionrecord import LeaderElectionRecord
 import logging
+import sys
+import threading
+import time
 from http import HTTPStatus
+
+from .electionconfig import Config
+from .leaderelectionrecord import LeaderElectionRecord
 
 logger = logging.getLogger("leaderelection")
 
@@ -35,25 +37,25 @@ lease.
 
 # Renew attempts still running, by id of their lock. An attempt keeps its
 # lock alive until it removes its own entry, so the id cannot be reused.
-_renew_attempts = {}
+_renew_attempts: dict[int, threading.Thread] = {}
 
 
 class LeaderElection:
-    def __init__(self, election_config):
+    def __init__(self, election_config: Config) -> None:
         if election_config is None:
             sys.exit("argument config not passed")
 
         # Latest record observed in the created lock object
-        self.observed_record = None
+        self.observed_record: LeaderElectionRecord | None = None
 
         # The configuration set for this candidate
-        self.election_config = election_config
+        self.election_config: Config = election_config
 
         # Latest update time of the lock
-        self.observed_time_milliseconds = 0
+        self.observed_time_milliseconds: int = 0
 
     # Point of entry to Leader election
-    def run(self):
+    def run(self) -> None:
         # Try to create/ acquire a lock
         if self.acquire():
             logger.info("{} successfully acquired lease".format(self.election_config.lock.identity))
@@ -67,7 +69,7 @@ class LeaderElection:
             # Failed to update lease, run OnStoppedLeading callback
             self.election_config.onstopped_leading()
 
-    def run_onstarted_leading(self, leading_failed):
+    def run_onstarted_leading(self, leading_failed: threading.Event) -> None:
         # Run the callback in this thread, recording whether it raised. Without
         # this the exception is swallowed by the worker thread and the lease keeps
         # being renewed even though the work it protects is no longer running.
@@ -77,7 +79,7 @@ class LeaderElection:
             logger.exception("onstarted_leading raised an exception, stopping leading")
             leading_failed.set()
 
-    def acquire(self):
+    def acquire(self) -> bool:
         # Follower
         logger.info("{} is a follower".format(self.election_config.lock.identity))
         retry_period = self.election_config.retry_period
@@ -98,7 +100,7 @@ class LeaderElection:
 
             time.sleep(retry_period)
 
-    def renew_loop(self, leading_failed=None):
+    def renew_loop(self, leading_failed: threading.Event | None = None) -> None:
         # Leader
         logger.info("Leader has entered renew loop and will try to update lease continuously")
 
@@ -112,7 +114,7 @@ class LeaderElection:
                 return
 
             deadline = time.monotonic() + renew_deadline
-            succeeded = False
+            succeeded: bool | None = False
 
             while time.monotonic() < deadline:
                 succeeded = self.try_renew(deadline)
@@ -134,7 +136,7 @@ class LeaderElection:
             # failed to renew, return
             return
 
-    def try_renew(self, deadline):
+    def try_renew(self, deadline: float) -> bool | None:
         # The lock request can hang without a reply, as the client sets no
         # request timeout by default. Run the attempt in its own thread and
         # wait for it only until the renew deadline, so a hung request cannot
@@ -142,9 +144,9 @@ class LeaderElection:
         # deadline is a time.monotonic() value. Returns None if the attempt is
         # still running at the deadline.
         key = id(self.election_config.lock)
-        outcome = []
+        outcome: list[bool | BaseException] = []
 
-        def attempt():
+        def attempt() -> None:
             try:
                 outcome.append(self.try_acquire_or_renew())
             except BaseException as e:
@@ -164,39 +166,43 @@ class LeaderElection:
 
         if thread.is_alive():
             return None
-        if isinstance(outcome[0], BaseException):
-            raise outcome[0]
-        return outcome[0]
+        result = outcome[0]
+        if isinstance(result, BaseException):
+            raise result
+        return result
 
-    def try_acquire_or_renew(self):
+    def try_acquire_or_renew(self) -> bool:
         now_timestamp = time.time()
         now = datetime.datetime.fromtimestamp(now_timestamp)
 
         # Check if lock is created
-        lock_status, old_election_record = self.election_config.lock.get(self.election_config.lock.name,
-                                                                        self.election_config.lock.namespace)
+        lock_result = self.election_config.lock.get(self.election_config.lock.name,
+                                                    self.election_config.lock.namespace)
 
         # create a default Election record for this candidate
         leader_election_record = LeaderElectionRecord(self.election_config.lock.identity,
                                                      str(self.election_config.lease_duration), str(now), str(now))
 
         # A lock is not created with that name, try to create one
-        if not lock_status:
+        if lock_result[0] is False:
+            error = lock_result[1]
             # The error body comes straight from the API server, but anything
             # sitting in front of it (ingress, load balancer, proxy) can answer
             # with an HTML page, an empty payload or some other non-JSON body.
             # Only a clean 404 means the lock is absent and may be created;
             # everything else is retried on the next period instead of taking
             # the whole leader election down.
+            error_code = None
             try:
-                error_code = json.loads(old_election_record.body)['code']
+                if error.body is not None:
+                    error_code = json.loads(error.body)['code']
             except (ValueError, TypeError, KeyError, AttributeError):
                 error_code = None
             if error_code != HTTPStatus.NOT_FOUND:
                 logger.info(
                     "Error retrieving resource lock {} as {}".format(
                         self.election_config.lock.name,
-                        old_election_record.reason))
+                        error.reason))
                 return False
 
             logger.info("{} is trying to create a lock".format(leader_election_record.holder_identity))
@@ -211,6 +217,8 @@ class LeaderElection:
             self.observed_record = leader_election_record
             self.observed_time_milliseconds = int(time.time() * 1000)
             return True
+
+        old_election_record = lock_result[1]
 
         # A lock exists with that name
         # Validate old_election_record
@@ -228,27 +236,29 @@ class LeaderElection:
         if self.observed_record and self.observed_record.holder_identity != old_election_record.holder_identity:
             logger.info("Leader has switched to {}".format(old_election_record.holder_identity))
 
-        if self.observed_record is None or old_election_record.__dict__ != self.observed_record.__dict__:
+        observed_record = self.observed_record
+        if observed_record is None or old_election_record.__dict__ != observed_record.__dict__:
+            observed_record = old_election_record
             self.observed_record = old_election_record
             self.observed_time_milliseconds = int(time.time() * 1000)
 
         # If This candidate is not the leader and lease duration is yet to finish
-        if (self.election_config.lock.identity != self.observed_record.holder_identity
+        if (self.election_config.lock.identity != observed_record.holder_identity
                 and self.observed_time_milliseconds + self.election_config.lease_duration * 1000 > int(now_timestamp * 1000)):
             logger.info("yet to finish lease_duration, lease held by {} and has not expired".format(old_election_record.holder_identity))
             return False
 
         # If this candidate is the Leader
-        if self.election_config.lock.identity == self.observed_record.holder_identity:
+        if self.election_config.lock.identity == observed_record.holder_identity:
             # Leader updates renewTime, but keeps acquire_time unchanged
-            leader_election_record.acquire_time = self.observed_record.acquire_time
-            leader_election_record.leader_transitions = self.observed_record.leader_transitions
+            leader_election_record.acquire_time = observed_record.acquire_time
+            leader_election_record.leader_transitions = observed_record.leader_transitions
         else:
-            leader_election_record.leader_transitions = self.observed_record.leader_transitions + 1
+            leader_election_record.leader_transitions = observed_record.leader_transitions + 1
 
         return self.update_lock(leader_election_record)
 
-    def update_lock(self, leader_election_record):
+    def update_lock(self, leader_election_record: LeaderElectionRecord) -> bool:
         # Update object with latest election record
         update_status = self.election_config.lock.update(self.election_config.lock.name,
                                                          self.election_config.lock.namespace,

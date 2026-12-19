@@ -15,8 +15,14 @@
 
 class LeaderElectionRecord:
     # Annotation used in the lock object
-    def __init__(self, holder_identity, lease_duration, acquire_time, renew_time,
-                 leader_transitions=0):
+    def __init__(
+        self,
+        holder_identity: str | None,
+        lease_duration: str | None,
+        acquire_time: str | None,
+        renew_time: str | None,
+        leader_transitions: int = 0,
+    ) -> None:
         self.holder_identity = holder_identity
         self.lease_duration = lease_duration
         self.acquire_time = acquire_time

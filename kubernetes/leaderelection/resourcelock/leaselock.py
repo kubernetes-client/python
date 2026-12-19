@@ -12,11 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from kubernetes.client.rest import ApiException
-from kubernetes import client
-from ..leaderelectionrecord import LeaderElectionRecord
 from datetime import datetime, timezone
 import logging
+from typing import Literal
+
+from kubernetes import client
+from kubernetes.client.exceptions import ApiException
+from ..leaderelectionrecord import LeaderElectionRecord
+
 logger = logging.getLogger("leaderelection")
 
 # Formats produced by str(datetime). The microsecond component is omitted
@@ -30,7 +33,7 @@ TIME_FORMATS = (
 
 
 class LeaseLock:
-    def __init__(self, name, namespace, identity):
+    def __init__(self, name: str, namespace: str, identity: object) -> None:
         """
         :param name: name of the lock
         :param namespace: namespace
@@ -40,10 +43,15 @@ class LeaseLock:
         self.name = name
         self.namespace = namespace
         self.identity = str(identity)
-        self.lease_reference = None
+        self.lease_reference: client.V1Lease | None = None
 
     # get returns the election record from a Lease spec
-    def get(self, name, namespace):
+    def get(
+        self, name: str, namespace: str
+    ) -> (
+        tuple[Literal[True], LeaderElectionRecord]
+        | tuple[Literal[False], ApiException]
+    ):
         """
         :param name: Name of the lease object information to get
         :param namespace: Namespace in which the lease object is to be searched
@@ -57,14 +65,16 @@ class LeaseLock:
         self.lease_reference = lease
         return True, self.get_lock_object(lease)
 
-    def create(self, name, namespace, election_record):
+    def create(
+        self, name: str, namespace: str, election_record: LeaderElectionRecord
+    ) -> bool:
         """
         :param name: Name of the lease object to be created
         :param namespace: Namespace in which the lease object is to be created
         :param election_record: The election record to store in the lease spec
         :return: 'True' if object is created else 'False' if failed
         """
-        body = client.V1Lease(metadata={"name": name},
+        body = client.V1Lease(metadata=client.V1ObjectMeta(name=name),
                               spec=self.get_lease_spec(election_record))
 
         try:
@@ -77,7 +87,9 @@ class LeaseLock:
             logger.info("Failed to create lock as {}".format(e))
             return False
 
-    def update(self, name, namespace, updated_record):
+    def update(
+        self, name: str, namespace: str, updated_record: LeaderElectionRecord
+    ) -> bool:
         """
         :param name: name of the lock to be updated
         :param namespace: namespace the lock is in
@@ -98,9 +110,22 @@ class LeaseLock:
             logger.info("Failed to update lock as {}".format(e))
             return False
 
-    def get_lease_spec(self, leader_election_record, current_spec=None):
+    def get_lease_spec(
+        self,
+        leader_election_record: LeaderElectionRecord,
+        current_spec: client.V1LeaseSpec | None = None,
+    ) -> client.V1LeaseSpec:
         """Build the lease spec that holds the given election record."""
         spec = current_spec if current_spec else client.V1LeaseSpec()
+
+        if (
+            leader_election_record.lease_duration is None
+            or leader_election_record.acquire_time is None
+            or leader_election_record.renew_time is None
+        ):
+            raise TypeError(
+                "lease_duration, acquire_time, and renew_time must not be None"
+            )
 
         spec.holder_identity = leader_election_record.holder_identity
         spec.lease_duration_seconds = int(leader_election_record.lease_duration)
@@ -112,7 +137,7 @@ class LeaseLock:
 
         return spec
 
-    def get_lock_object(self, lease):
+    def get_lock_object(self, lease: client.V1Lease) -> LeaderElectionRecord:
         """Build the election record held in the given lease spec."""
         leader_election_record = LeaderElectionRecord(None, None, None, None)
 
@@ -135,7 +160,7 @@ class LeaseLock:
 
         return leader_election_record
 
-    def time_str_to_iso(self, str_time):
+    def time_str_to_iso(self, str_time: str) -> datetime:
         """Convert an election record time into the instant to store.
 
         ``leaderelection.py`` builds its times with
@@ -153,6 +178,6 @@ class LeaseLock:
             return parsed.astimezone(timezone.utc)
         raise ValueError("Failed to parse time string: {}".format(str_time))
 
-    def time_from_utc(self, value):
+    def time_from_utc(self, value: datetime) -> str:
         """Inverse of :meth:`time_str_to_iso`, back to the record format."""
         return str(value.astimezone().replace(tzinfo=None))
