@@ -16,10 +16,15 @@ import asyncio
 import inspect
 import json
 import pydoc
+from collections.abc import AsyncIterator, Awaitable, Callable
 from functools import partial
-from typing import Any
+from types import TracebackType
+from typing import Any, Generic, Literal, ParamSpec, Protocol, TypeVar, overload
+from typing_extensions import NotRequired, Self, TypedDict
 
 from kubernetes.aio import client
+from kubernetes.aio.client import models
+from kubernetes.aio.client.exceptions import ApiException
 
 PYDOC_RETURN_LABEL = ":rtype:"
 PYDOC_FOLLOW_PARAM = ":param follow:"
@@ -31,8 +36,22 @@ PYDOC_FOLLOW_PARAM = ":param follow:"
 # provide return_type to Watch class's __init__.
 TYPE_LIST_SUFFIX = "List"
 
+_T = TypeVar("_T")
+_P = ParamSpec("_P")
 
-def _find_return_type(func):
+
+class ListResponse(Protocol[_T]):
+    @property
+    def items(self) -> list[_T]: ...
+
+
+class WatchEvent(TypedDict, Generic[_T]):
+    type: Literal["ADDED", "MODIFIED", "DELETED", "BOOKMARK", "ERROR"]
+    object: _T
+    raw_object: NotRequired[dict[str, Any]]
+
+
+def _find_return_type(func: Callable[..., Any]) -> type[object] | str:
     return_type = inspect.signature(func).return_annotation
     if (
         return_type is not inspect.Signature.empty
@@ -42,7 +61,7 @@ def _find_return_type(func):
         return return_type
     if (
         isinstance(return_type, str)
-        and hasattr(client.models, return_type)
+        and hasattr(models, return_type)
     ):
         return return_type
     for line in (pydoc.getdoc(func) or '').splitlines():
@@ -53,23 +72,25 @@ def _find_return_type(func):
 
 class Stream(object):
 
-    def __init__(self, func, *args, **kwargs):
+    def __init__(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         pass
 
 
 class Watch(object):
+    return_type: type[Any] | str
+    func: partial[Any]
 
-    def __init__(self, return_type=None):
+    def __init__(self, return_type: type[Any] | str | None = None) -> None:
         self._raw_return_type = return_type
         self._stop = False
         self._api_client = client.ApiClient()
-        self.resource_version = None
-        self.resp = None
+        self.resource_version: str | int | None = None
+        self.resp: Any = None
 
-    def stop(self):
+    def stop(self) -> None:
         self._stop = True
 
-    def get_return_type(self, func):
+    def get_return_type(self, func: Callable[..., Any]) -> type[Any] | str:
         if self._raw_return_type:
             return self._raw_return_type
         return_type = _find_return_type(func)
@@ -80,16 +101,21 @@ class Watch(object):
             item_type_name = return_type_name[:-len(TYPE_LIST_SUFFIX)]
             if isinstance(return_type, str):
                 return item_type_name
-            return getattr(client.models, item_type_name)
+            item_type: type[Any] = getattr(models, item_type_name)
+            return item_type
         return return_type
 
-    def get_watch_argument_name(self, func):
-        if PYDOC_FOLLOW_PARAM in pydoc.getdoc(func):
+    def get_watch_argument_name(
+        self, func: Callable[..., Any]
+    ) -> Literal['follow', 'watch']:
+        if PYDOC_FOLLOW_PARAM in (pydoc.getdoc(func) or ''):
             return 'follow'
         else:
             return 'watch'
 
-    def unmarshal_event(self, data: str, response_type):
+    def unmarshal_event(
+        self, data: str, response_type: type[Any] | str | None
+    ) -> Any:
         """Return the K8s response `data` in JSON format.
 
         """
@@ -102,7 +128,7 @@ class Watch(object):
             # raise error with code if set
             if 'code' in js:
                 reason = "{}: {}".format(js.get('reason'), js.get('message'))
-                raise client.exceptions.ApiException(status=js['code'], reason=reason)
+                raise ApiException(status=js['code'], reason=reason)
 
             raise Exception(("Malformed JSON response, the 'object' and/or "
                              "'type' field is missing. JSON: {}").format(js))
@@ -118,7 +144,7 @@ class Watch(object):
         if js['type'].lower() == 'error':
             obj = js['raw_object']
             reason = "{}: {}".format(obj['reason'], obj['message'])
-            raise client.exceptions.ApiException(status=obj['code'], reason=reason)
+            raise ApiException(status=obj['code'], reason=reason)
 
         if js['type'].lower() != 'bookmark':
             # If possible, compile the JSON response into a Python native response
@@ -126,7 +152,7 @@ class Watch(object):
             if response_type:
                 js['object'] = self._api_client.deserialize(
                     response_text=json.dumps(js['raw_object']),
-                    response_type=response_type,
+                    response_type=response_type,  # type: ignore[arg-type]
                     content_type='application/json',
                 )
 
@@ -153,23 +179,24 @@ class Watch(object):
 
         return js
 
-    def __aiter__(self):
+    def __aiter__(self) -> Self:
         return self
 
-    async def __anext__(self):
+    async def __anext__(self) -> Any:
         try:
             return await self.next()
         except:  # noqa: E722
             await self.close()
             raise
 
-    def _reconnect(self):
-        self.resp.close()
-        self.resp = None
+    def _reconnect(self) -> None:
+        if self.resp is not None:
+            self.resp.close()
+            self.resp = None
         if self.resource_version:
             self.func.keywords['resource_version'] = self.resource_version
 
-    async def next(self):
+    async def next(self) -> Any:
 
         watch_forever = 'timeout_seconds' not in self.func.keywords
         retry_410 = watch_forever
@@ -218,7 +245,7 @@ class Watch(object):
             # retry 410 error only once
             try:
                 event = self.unmarshal_event(line, self.return_type)
-            except client.exceptions.ApiException as ex:
+            except ApiException as ex:
                 if ex.status == 410 and retry_410:
                     retry_410 = False  # retry only once
                     self._reconnect()
@@ -227,7 +254,33 @@ class Watch(object):
             retry_410 = watch_forever
             return event
 
-    def stream(self, func, *args, **kwargs):
+    @overload
+    def stream(
+        self,
+        func: Callable[_P, Awaitable[ListResponse[_T]]],
+        *args: _P.args,
+        **kwargs: _P.kwargs,
+    ) -> AsyncIterator[WatchEvent[_T]]: ...
+
+    @overload
+    def stream(
+        self,
+        func: Callable[_P, Awaitable[str]],
+        *args: _P.args,
+        **kwargs: _P.kwargs,
+    ) -> AsyncIterator[str]: ...
+
+    @overload
+    def stream(
+        self,
+        func: Callable[..., Any],
+        *args: Any,
+        **kwargs: Any,
+    ) -> AsyncIterator[Any]: ...
+
+    def stream(
+        self, func: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> AsyncIterator[Any]:
         """Watch an API resource and stream the result back via a generator.
 
         :param func: The API function pointer. Any parameter to the function
@@ -274,14 +327,19 @@ class Watch(object):
 
         return self
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, exc_type, exc_value, traceback):
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
         await self.close()
 
-    async def close(self):
-        await self._api_client.close()
+    async def close(self) -> None:
+        await self._api_client.close()  # type: ignore[no-untyped-call]
         if self.resp is not None:
             self.resp.release()
             self.resp = None
