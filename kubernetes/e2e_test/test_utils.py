@@ -695,6 +695,14 @@ class TestUtilsUnitTests(unittest.TestCase):
             )
         self.assertRaises(ValueError, lambda: quantity.parse_quantity("1000foo"))
         self.assertRaises(ValueError, lambda: quantity.parse_quantity("foo"))
+        for non_finite in (
+            "NaN", "nan", "Infinity", "-Infinity", "inf", "-inf",
+            "NaNMi", "InfinityGi", float("nan"), float("inf"),
+            float("-inf"), Decimal("NaN"), Decimal("Infinity")
+        ):
+            self.assertRaises(
+                ValueError, lambda v=non_finite: quantity.parse_quantity(v)
+            )
         self.assertRaises(
             ValueError, lambda: quantity.parse_quantity("2.e388635141Ki")
         )
