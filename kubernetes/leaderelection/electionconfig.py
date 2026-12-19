@@ -25,9 +25,12 @@ logger = logging.getLogger("leaderelection")
 
 
 class ResourceLock(Protocol):
-    name: str
-    namespace: str
-    identity: str
+    @property
+    def name(self) -> str: ...
+    @property
+    def namespace(self) -> str: ...
+    @property
+    def identity(self) -> str: ...
 
     def get(
         self, name: str, namespace: str

@@ -118,9 +118,14 @@ class LeaseLock:
         """Build the lease spec that holds the given election record."""
         spec = current_spec if current_spec else client.V1LeaseSpec()
 
-        assert leader_election_record.lease_duration is not None
-        assert leader_election_record.acquire_time is not None
-        assert leader_election_record.renew_time is not None
+        if (
+            leader_election_record.lease_duration is None
+            or leader_election_record.acquire_time is None
+            or leader_election_record.renew_time is None
+        ):
+            raise TypeError(
+                "lease_duration, acquire_time, and renew_time must not be None"
+            )
 
         spec.holder_identity = leader_election_record.holder_identity
         spec.lease_duration_seconds = int(leader_election_record.lease_duration)

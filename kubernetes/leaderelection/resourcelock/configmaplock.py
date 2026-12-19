@@ -128,7 +128,8 @@ class ConfigMapLock:
         """
         try:
             # Set the updated record
-            assert self.configmap_reference is not None
+            if self.configmap_reference is None:
+                raise ValueError("ConfigMap not initialized, call get first")
             if self.configmap_reference.metadata is None:
                 self.configmap_reference.metadata = client.V1ObjectMeta()
             if self.configmap_reference.metadata.annotations is None:

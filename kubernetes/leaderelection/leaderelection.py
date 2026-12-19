@@ -193,11 +193,11 @@ class LeaderElection:
             # everything else is retried on the next period instead of taking
             # the whole leader election down.
             error_code = None
-            if error.body is not None:
-                try:
+            try:
+                if error.body is not None:
                     error_code = json.loads(error.body)['code']
-                except (ValueError, TypeError, KeyError, AttributeError):
-                    error_code = None
+            except (ValueError, TypeError, KeyError, AttributeError):
+                error_code = None
             if error_code != HTTPStatus.NOT_FOUND:
                 logger.info(
                     "Error retrieving resource lock {} as {}".format(
