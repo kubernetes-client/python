@@ -335,8 +335,7 @@ class Watch(object):
                 kwargs['_preload_content'] = False
         else:
             kwargs['_preload_content'] = False
-        if 'resource_version' in kwargs:
-            self.resource_version = kwargs['resource_version']
+        self.resource_version = kwargs.get('resource_version')
 
         self.func = partial(func, *args, **kwargs)
 

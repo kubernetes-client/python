@@ -281,8 +281,7 @@ class Watch:
         watch_arg = self.get_watch_argument_name(func)
         kwargs[watch_arg] = True
         kwargs['_preload_content'] = False
-        if 'resource_version' in kwargs:
-            self.resource_version = kwargs['resource_version']
+        self.resource_version = kwargs.get('resource_version')
 
         # Do not attempt retries if user specifies a timeout.
         # We want to ensure we are returning within that timeout.
