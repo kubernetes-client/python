@@ -423,6 +423,18 @@ class WatchTests(unittest.TestCase):
         # more strict test with worse error message
         self.assertEqual(fake_api.get_namespaces.mock_calls, calls)
 
+    def test_new_stream_does_not_resume_previous_resource_version(self):
+        w = Watch()
+        response = Mock()
+        response.stream.return_value = []
+        first = Mock(return_value=response)
+        self.assertEqual(list(w.stream(first, resource_version="123", timeout_seconds=1)), [])
+
+        second = Mock(side_effect=[response, AssertionError("Unexpected reconnect")])
+        self.assertEqual(list(w.stream(second)), [])
+        second.assert_called_once_with(watch=True, _preload_content=False)
+        self.assertIsNone(w.resource_version)
+
     def test_watch_stream_twice(self):
         w = Watch(float)
         for step in ['first', 'second']:
