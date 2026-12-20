@@ -27,6 +27,20 @@ async def _watch_operation(*args, **kwargs):
 
 class WatchTest(IsolatedAsyncioTestCase):
 
+    async def test_new_stream_does_not_resume_previous_resource_version(self):
+        async with Watch() as watch:
+            first = create_autospec(_watch_operation)
+            watch.stream(first, resource_version="123")
+            self.assertEqual(watch.resource_version, "123")
+
+            response = Mock()
+            response.content.readline = AsyncMock(return_value=b"")
+            second = create_autospec(
+                _watch_operation, side_effect=[response, asyncio.CancelledError()])
+            with self.assertRaises(asyncio.CancelledError):
+                await watch.stream(second).__anext__()
+            second.assert_called_with(watch=True, _preload_content=False)
+
     async def test_watch_with_decode(self):
         fake_resp = Mock()
         fake_resp.content.readline = AsyncMock()
