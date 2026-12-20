@@ -16,7 +16,7 @@ import asyncio
 import inspect
 import json
 import pydoc
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
 from types import TracebackType
 from typing import Any, Generic, Literal, ParamSpec, Protocol, TypeVar, overload
@@ -37,6 +37,7 @@ PYDOC_FOLLOW_PARAM = ":param follow:"
 TYPE_LIST_SUFFIX = "List"
 
 _T = TypeVar("_T")
+_T_co = TypeVar("_T_co", covariant=True)
 _P = ParamSpec("_P")
 
 
@@ -49,6 +50,20 @@ class WatchEvent(TypedDict, Generic[_T]):
     type: Literal["ADDED", "MODIFIED", "DELETED", "BOOKMARK", "ERROR"]
     object: _T
     raw_object: NotRequired[dict[str, Any]]
+
+
+class WatchStream(Protocol[_T_co]):
+    def __aiter__(self) -> Self: ...
+    async def __anext__(self) -> _T_co: ...
+    async def __aenter__(self) -> Self: ...
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+    def stop(self) -> None: ...
+    async def close(self) -> None: ...
 
 
 def _find_return_type(func: Callable[..., Any]) -> type[object] | str:
@@ -260,7 +275,7 @@ class Watch(object):
         func: Callable[_P, Awaitable[ListResponse[_T]]],
         *args: _P.args,
         **kwargs: _P.kwargs,
-    ) -> AsyncIterator[WatchEvent[_T]]: ...
+    ) -> WatchStream[WatchEvent[_T]]: ...
 
     @overload
     def stream(
@@ -268,7 +283,7 @@ class Watch(object):
         func: Callable[_P, Awaitable[str]],
         *args: _P.args,
         **kwargs: _P.kwargs,
-    ) -> AsyncIterator[str]: ...
+    ) -> WatchStream[str]: ...
 
     @overload
     def stream(
@@ -276,11 +291,11 @@ class Watch(object):
         func: Callable[..., Any],
         *args: Any,
         **kwargs: Any,
-    ) -> AsyncIterator[Any]: ...
+    ) -> WatchStream[Any]: ...
 
     def stream(
         self, func: Callable[..., Any], *args: Any, **kwargs: Any
-    ) -> AsyncIterator[Any]:
+    ) -> WatchStream[Any]:
         """Watch an API resource and stream the result back via a generator.
 
         :param func: The API function pointer. Any parameter to the function
