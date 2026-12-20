@@ -59,6 +59,10 @@ class DateUtilTest(unittest.TestCase):
                                  2017, 7, 25, 5, 14, 21, 5000)
         self.assertEqual(TimezoneInfo(0, -30).utcoffset(None),
                          timedelta(minutes=-30))
+        self.assertEqual(TimezoneInfo(0, -30).tzname(None), "UTC-00:30")
+        self.assertEqual(TimezoneInfo(2, -30).utcoffset(None),
+                         timedelta(hours=2, minutes=30))
+        self.assertEqual(TimezoneInfo(2, -30).tzname(None), "UTC+02:30")
 
     def test_format_rfc3339(self):
         self.assertEqual(

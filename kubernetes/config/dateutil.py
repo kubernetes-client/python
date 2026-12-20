@@ -19,10 +19,6 @@ import re
 
 class TimezoneInfo(datetime.tzinfo):
     def __init__(self, h, m):
-        self._name = "UTC"
-        if h != 0 or m != 0:
-            sign = "-" if (h < 0 or m < 0 or math.copysign(1, h) < 0) else "+"
-            self._name += "%s%02d:%02d" % (sign, abs(h), abs(m))
         if h != 0:
             minutes = math.copysign(abs(m), h)
         elif math.copysign(1, h) < 0:
@@ -30,6 +26,10 @@ class TimezoneInfo(datetime.tzinfo):
         else:
             minutes = m
         self._delta = datetime.timedelta(hours=h, minutes=minutes)
+        self._name = "UTC"
+        if self._delta != datetime.timedelta(0):
+            sign = "-" if self._delta < datetime.timedelta(0) else "+"
+            self._name += "%s%02d:%02d" % (sign, abs(h), abs(m))
 
     def utcoffset(self, dt):
         return self._delta
