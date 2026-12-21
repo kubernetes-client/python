@@ -15,7 +15,6 @@ from typing import Annotated, Any, List
 
 import datetime
 import re
-from decimal import Decimal
 
 import durationpy
 from pydantic import AfterValidator, BeforeValidator, PlainSerializer
@@ -47,18 +46,26 @@ reGoDurationPart = re.compile(r"([0-9]+\.?[0-9]*|\.[0-9]+)(ns|us|\u00b5s|\u03bcs
 
 
 def _exact_nanoseconds(value: str) -> int:
-    """Return the exact value of a Go duration string in nanoseconds."""
+    """Return the value of a Go duration string in nanoseconds.
+
+    Uses integer arithmetic only: a Decimal context would round long inputs
+    (28 significant digits by default) and could hide a sub-microsecond value.
+    Each part's fractional nanoseconds are truncated, as Go's
+    time.ParseDuration does, so "500.5ns499.5ns" is 999ns and not 1000ns.
+    """
     negative = value.startswith("-")
     body = value.lstrip("+-")
     if body == "0":
         return 0
-    total = Decimal(0)
+    total = 0
     for number, unit in reGoDurationPart.findall(body):
-        total += Decimal(number) * _NS_PER_UNIT[unit]
-    if total != total.to_integral_value():
-        raise ValueError("Cannot express sub-nanosecond precision: {}".format(value))
-    ns = int(total)
-    return -ns if negative else ns
+        whole, _, fraction = number.partition(".")
+        scale = _NS_PER_UNIT[unit]
+        part = int(whole or "0") * scale
+        if fraction:
+            part += int(fraction) * scale // (10 ** len(fraction))
+        total += part
+    return -total if negative else total
 
 
 def parse_duration(duration: str) -> datetime.timedelta:
@@ -212,15 +219,16 @@ def _parse_go_duration(value: Any) -> Any:
         return value
     if not reGoDuration.fullmatch(value):
         raise ValueError("Invalid duration format: {}".format(value))
-    if _exact_nanoseconds(value) % 1_000 != 0:
+    ns = _exact_nanoseconds(value)
+    if ns % 1_000 != 0:
         raise ValueError(
             "Cannot express sub-microsecond precision in a timedelta: {}".format(value)
         )
-    try:
-        return durationpy.from_str(value)
-    except OverflowError:
-        # older durationpy lets this escape, pydantic only catches ValueError
+    if abs(ns) > 2 ** 63 - 1:
         raise ValueError("Duration out of range: {}".format(value))
+    # Build the timedelta from the integer nanoseconds: durationpy goes through
+    # float64 seconds, which cannot hold a 1us component near maxGoDuration.
+    return datetime.timedelta(microseconds=ns // 1_000)
 
 
 def _check_go_duration_range(value: datetime.timedelta) -> datetime.timedelta:

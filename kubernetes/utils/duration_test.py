@@ -46,7 +46,22 @@ class DurationTest(unittest.TestCase):
                 self.assertEqual(expected, Spec(ttl=value).ttl)
 
     def test_rejects_sub_microsecond_durations(self):
-        for value in ["1ns", "999ns", "1500ns", "0.5us", "0.5\u00b5s", "1.000000001s"]:
+        for value in [
+            "1ns",
+            "999ns",
+            "1500ns",
+            "0.5us",
+            "0.5\u00b5s",
+            "0.5\u03bcs",
+            "1.000000001s",
+            "-1ns",
+            "-0.5us",
+            # Go truncates each part's fraction to nanoseconds, so these two
+            # parts are 500ns and 499ns, which is not a whole microsecond.
+            "500.5ns499.5ns",
+            # A value the default Decimal context would have rounded up to 1us.
+            "999.9999999999999999999999999999ns",
+        ]:
             with self.subTest(value=value):
                 with self.assertRaises(ValidationError):
                     Spec(ttl=value)
@@ -56,6 +71,13 @@ class DurationTest(unittest.TestCase):
             "1000ns": datetime.timedelta(microseconds=1),
             "1us": datetime.timedelta(microseconds=1),
             "1.5ms": datetime.timedelta(microseconds=1500),
+            "1\u03bcs": datetime.timedelta(microseconds=1),
+            "-1000ns": datetime.timedelta(microseconds=-1),
+            # Truncated by Go to 0ns, so it is the zero duration, not an error.
+            "0.5ns": datetime.timedelta(0),
+            # A whole microsecond near the top of Go's range, where float64
+            # seconds cannot hold the microsecond component.
+            "2562047h1us": datetime.timedelta(hours=2562047, microseconds=1),
         }
         for value, expected in cases.items():
             with self.subTest(value=value):
