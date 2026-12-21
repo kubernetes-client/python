@@ -59,3 +59,20 @@ class TestCreateFromDirectoryOrder(unittest.TestCase):
                 create_from_directory(None, yaml_dir=yaml_dir)
 
         self.assertEqual(sorted(names), applied)
+
+
+class TestCreateFromDict(unittest.TestCase):
+
+    def test_list_in_resource_kind(self):
+        resource = {'apiVersion': 'gateway.networking.k8s.io/v1',
+                    'kind': 'ListenerSet', 'metadata': {'name': 'example'}}
+        typed_list = {'apiVersion': resource['apiVersion'],
+                      'kind': 'ListenerSetList',
+                      'items': [{'metadata': {'name': 'example'}}]}
+        generic_list = {'apiVersion': 'v1', 'kind': 'List', 'items': [resource.copy()]}
+        for manifest in (resource.copy(), typed_list, generic_list):
+            with self.subTest(kind=manifest['kind']), mock.patch.object(
+                    create_from_yaml_module, 'create_from_yaml_single_item') as create:
+                create_from_yaml_module.create_from_dict(None, manifest, apply=True)
+                create.assert_called_once()
+                self.assertEqual(create.call_args.args[1], resource)
