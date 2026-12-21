@@ -15,6 +15,7 @@ from typing import Annotated, Any, List
 
 import datetime
 import re
+from decimal import Decimal
 
 import durationpy
 from pydantic import AfterValidator, BeforeValidator, PlainSerializer
@@ -31,6 +32,33 @@ maxDuration_ms = (((99999 * 3600) + (59 * 60) + 59) * 1_000) + 999
 # Go's time.Duration format and range.
 reGoDuration = re.compile(r'[-+]?(0|(([0-9]+\.?[0-9]*|\.[0-9]+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)')
 maxGoDuration = datetime.timedelta(microseconds=(2 ** 63 - 1) // 1000)
+
+_NS_PER_UNIT = {
+    "ns": 1,
+    "us": 1_000,
+    "\u00b5s": 1_000,
+    "\u03bcs": 1_000,
+    "ms": 1_000_000,
+    "s": 1_000_000_000,
+    "m": 60 * 1_000_000_000,
+    "h": 3_600 * 1_000_000_000,
+}
+reGoDurationPart = re.compile(r"([0-9]+\.?[0-9]*|\.[0-9]+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h)")
+
+
+def _exact_nanoseconds(value: str) -> int:
+    """Return the exact value of a Go duration string in nanoseconds."""
+    negative = value.startswith("-")
+    body = value.lstrip("+-")
+    if body == "0":
+        return 0
+    total = Decimal(0)
+    for number, unit in reGoDurationPart.findall(body):
+        total += Decimal(number) * _NS_PER_UNIT[unit]
+    if total != total.to_integral_value():
+        raise ValueError("Cannot express sub-nanosecond precision: {}".format(value))
+    ns = int(total)
+    return -ns if negative else ns
 
 
 def parse_duration(duration: str) -> datetime.timedelta:
@@ -184,6 +212,10 @@ def _parse_go_duration(value: Any) -> Any:
         return value
     if not reGoDuration.fullmatch(value):
         raise ValueError("Invalid duration format: {}".format(value))
+    if _exact_nanoseconds(value) % 1_000 != 0:
+        raise ValueError(
+            "Cannot express sub-microsecond precision in a timedelta: {}".format(value)
+        )
     try:
         return durationpy.from_str(value)
     except OverflowError:

@@ -45,6 +45,22 @@ class DurationTest(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(expected, Spec(ttl=value).ttl)
 
+    def test_rejects_sub_microsecond_durations(self):
+        for value in ["1ns", "999ns", "1500ns", "0.5us", "0.5\u00b5s", "1.000000001s"]:
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError):
+                    Spec(ttl=value)
+
+    def test_accepts_whole_microseconds(self):
+        cases = {
+            "1000ns": datetime.timedelta(microseconds=1),
+            "1us": datetime.timedelta(microseconds=1),
+            "1.5ms": datetime.timedelta(microseconds=1500),
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(expected, Spec(ttl=value).ttl)
+
     def test_accepts_timedelta(self):
         ttl = datetime.timedelta(minutes=5)
         self.assertEqual(ttl, Spec(ttl=ttl).ttl)
