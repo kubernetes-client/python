@@ -91,9 +91,13 @@ class CreateFromDictApplyTest(unittest.TestCase):
             server_side_apply.call_args.kwargs['namespace'], 'team-a')
 
     def test_apply_falls_back_to_namespace_argument(self):
-        server_side_apply = self.apply(config_map(), namespace='team-b')
-        self.assertEqual(
-            server_side_apply.call_args.kwargs['namespace'], 'team-b')
+        for metadata in ({}, {'namespace': None}, {'namespace': ''}):
+            with self.subTest(metadata=metadata):
+                server_side_apply = self.apply(
+                    config_map(**metadata), namespace='team-b')
+                self.assertEqual(
+                    server_side_apply.call_args.kwargs['namespace'],
+                    'team-b')
 
 
 if __name__ == '__main__':
