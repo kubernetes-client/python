@@ -12,14 +12,34 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import importlib
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from kubernetes.aio.client import ApiClient
 from kubernetes.aio.utils import create_from_dict, create_from_yaml
 
+# kubernetes.aio.utils exports a function with the same name as the module
+# that defines it, so reach the module directly to patch it.
+create_from_yaml_module = importlib.import_module(
+    'kubernetes.aio.utils.create_from_yaml')
+
 
 class CreateFromYamlTest(IsolatedAsyncioTestCase):
+
+    async def test_list_in_resource_kind(self):
+        resource = {'apiVersion': 'gateway.networking.k8s.io/v1',
+                    'kind': 'ListenerSet', 'metadata': {'name': 'example'}}
+        typed_list = {'apiVersion': resource['apiVersion'],
+                      'kind': 'ListenerSetList',
+                      'items': [{'metadata': {'name': 'example'}}]}
+        generic_list = {'apiVersion': 'v1', 'kind': 'List', 'items': [resource.copy()]}
+        for manifest in (resource.copy(), typed_list, generic_list):
+            with self.subTest(kind=manifest['kind']), patch.object(
+                    create_from_yaml_module, 'create_from_yaml_single_item') as create:
+                await create_from_dict(None, manifest)
+                create.assert_awaited_once()
+                self.assertEqual(create.await_args.args[1], resource)
 
     async def test_create_from_yaml(self):
         api_client = ApiClient()

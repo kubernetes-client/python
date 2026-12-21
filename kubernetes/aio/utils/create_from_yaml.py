@@ -130,10 +130,10 @@ async def create_from_dict(
     k8s_objects = []
 
     # If it is a list type, will need to iterate its items
-    if "List" in data["kind"]:
+    if data["kind"].endswith("List"):
         # Could be "List" or "Pod/Service/...List"
         # This is a list type. iterate within its items
-        kind = data["kind"].replace("List", "")
+        kind = data["kind"].removesuffix("List")
         for yml_object in data["items"]:
             # Mitigate cases when server returns a xxxList object
             # See kubernetes-client/python#586
