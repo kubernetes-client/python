@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import datetime
+import warnings
 import unittest
 
 from pydantic import BaseModel, ValidationError
@@ -45,25 +46,38 @@ class DurationTest(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(expected, Spec(ttl=value).ttl)
 
-    def test_rejects_sub_microsecond_durations(self):
-        for value in [
-            "1ns",
-            "999ns",
-            "1500ns",
-            "0.5us",
-            "0.5\u00b5s",
-            "0.5\u03bcs",
-            "1.000000001s",
-            "-1ns",
-            "-0.5us",
+    def test_rounds_sub_microsecond_durations(self):
+        """A timedelta holds microseconds, so finer values are rounded up.
+
+        Rounding is half away from zero, and a non-zero duration never rounds
+        away to zero: a 1ns timeout that became 0s would be no timeout at all.
+        """
+        cases = {
+            "1ns": datetime.timedelta(microseconds=1),
+            "999ns": datetime.timedelta(microseconds=1),
+            "1500ns": datetime.timedelta(microseconds=2),
+            "0.5us": datetime.timedelta(microseconds=1),
+            "0.5\u00b5s": datetime.timedelta(microseconds=1),
+            "0.5\u03bcs": datetime.timedelta(microseconds=1),
+            "1.000000001s": datetime.timedelta(seconds=1),
+            "-1ns": datetime.timedelta(microseconds=-1),
+            "-0.5us": datetime.timedelta(microseconds=-1),
             # Go truncates each part's fraction to nanoseconds, so these two
-            # parts are 500ns and 499ns, which is not a whole microsecond.
-            "500.5ns499.5ns",
+            # parts are 500ns and 499ns, which is 999ns.
+            "500.5ns499.5ns": datetime.timedelta(microseconds=1),
             # A value the default Decimal context would have rounded up to 1us.
-            "999.9999999999999999999999999999ns",
-        ]:
+            "999.9999999999999999999999999999ns": datetime.timedelta(microseconds=1),
+        }
+        for value, expected in cases.items():
             with self.subTest(value=value):
-                with self.assertRaises(ValidationError):
+                with self.assertWarns(UserWarning):
+                    self.assertEqual(expected, Spec(ttl=value).ttl)
+
+    def test_does_not_warn_for_whole_microseconds(self):
+        for value in ["1us", "1000ns", "0.5ns", "1.5ms", "1h30m"]:
+            with self.subTest(value=value):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")
                     Spec(ttl=value)
 
     def test_accepts_whole_microseconds(self):
