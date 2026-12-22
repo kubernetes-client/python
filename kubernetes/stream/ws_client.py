@@ -11,25 +11,26 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-import sys
-
-from kubernetes.client.rest import ApiException, ApiValueError
-
-import certifi
-import collections
+from base64 import urlsafe_b64decode
+from collections.abc import Mapping, Sequence
+from io import BytesIO, StringIO
 import select
 import socket
 import ssl
 import threading
 import time
+from typing import Any, NoReturn
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
-from io import StringIO, BytesIO
-from websocket import WebSocket, ABNF, enableTrace, WebSocketConnectionClosedException
-from base64 import urlsafe_b64decode
 
+import certifi
 import yaml
-from requests.utils import should_bypass_proxies
+from websocket import ABNF, WebSocket, WebSocketConnectionClosedException, enableTrace
+
+from kubernetes.client.configuration import Configuration
+from kubernetes.client.exceptions import ApiException, ApiValueError
 from kubernetes.utils.keepalive import tcp_keepalive_socket_options
+
+RequestTimeout = float | tuple[float | None, float | None] | None
 
 STDIN_CHANNEL = 0
 STDOUT_CHANNEL = 1
@@ -42,16 +43,24 @@ V4_CHANNEL_PROTOCOL = "v4.channel.k8s.io"
 V5_CHANNEL_PROTOCOL = "v5.channel.k8s.io"
 
 class _IgnoredIO:
-    def write(self, _x):
+    def write(self, _x: str | bytes) -> None:
         pass
 
-    def getvalue(self):
+    def getvalue(self) -> NoReturn:
         raise TypeError("Tried to read_all() from a WSClient configured to not capture. Did you mean `capture_all=True`?")
 
 
 class WSClient:
-    def __init__(self, configuration, url, headers, capture_all, binary=False,
-                 _request_timeout=None, ping_interval=None):
+    def __init__(
+        self,
+        configuration: Configuration,
+        url: str,
+        headers: Mapping[str, str] | None,
+        capture_all: bool,
+        binary: bool = False,
+        _request_timeout: RequestTimeout = None,
+        ping_interval: float | None = None,
+    ) -> None:
         """A websocket client with support for channels.
 
             Exec command uses different channels for different streams. for
@@ -59,32 +68,33 @@ class WSClient:
         like port forwarding can forward different pods' streams to different
         channels.
         """
-        self._connected = False
-        self._channels = {}
-        self._closed_channels = set()
-        self.subprotocol = None
-        self.binary = binary
-        self.newline = '\n' if not self.binary else b'\n'
+        self._connected: bool = False
+        self._channels: dict[int, Any] = {}
+        self._closed_channels: set[int] = set()
+        self.subprotocol: str | None = None
+        self.binary: bool = binary
+        self.newline: str | bytes = '\n' if not self.binary else b'\n'
+        self._all: StringIO | BytesIO | _IgnoredIO
         if capture_all:
             self._all = StringIO() if not self.binary else BytesIO()
         else:
             self._all = _IgnoredIO()
-        self.sock = create_websocket(
+        self.sock: WebSocket = create_websocket(
             configuration, url, headers, _request_timeout=_request_timeout)
         self.subprotocol = getattr(self.sock, 'subprotocol', None)
         if not self.subprotocol and self.sock:
-            headers_dict = self.sock.getheaders()
+            headers_dict = self.sock.getheaders()  # type: ignore[no-untyped-call]
             if headers_dict:
                 for k, v in headers_dict.items():
                     if k.lower() == 'sec-websocket-protocol':
                         self.subprotocol = v
                         break
         self._connected = True
-        self._returncode = None
+        self._returncode: int | None = None
 
-        self._ping_interval = ping_interval
-        self._ping_stop_event = threading.Event()
-        self._ping_thread = None
+        self._ping_interval: float | None = ping_interval
+        self._ping_stop_event: threading.Event = threading.Event()
+        self._ping_thread: threading.Thread | None = None
 
         if (not isinstance(self._ping_interval, bool)
                 and isinstance(self._ping_interval, (int, float))
@@ -96,7 +106,7 @@ class WSClient:
             self._ping_thread.daemon = True
             self._ping_thread.start()
 
-    def _send_ping_worker(self):
+    def _send_ping_worker(self) -> None:
         while not self._ping_stop_event.wait(timeout=self._ping_interval):
             if not self.is_open() or not self.sock:
                 break
@@ -105,7 +115,7 @@ class WSClient:
             except Exception:
                 break
 
-    def peek_channel(self, channel, timeout=0):
+    def peek_channel(self, channel: int, timeout: float | None = 0) -> Any:
         """Peek a channel and return part of the input,
         empty string otherwise."""
         if channel in self._closed_channels and channel not in self._channels:
@@ -115,7 +125,7 @@ class WSClient:
             return self._channels[channel]
         return b"" if self.binary else ""
 
-    def read_channel(self, channel, timeout=0):
+    def read_channel(self, channel: int, timeout: float | None = 0) -> Any:
         """Read data from a channel."""
         if channel in self._closed_channels and channel not in self._channels:
             return b"" if self.binary else ""
@@ -127,7 +137,7 @@ class WSClient:
             del self._channels[channel]
         return ret
 
-    def readline_channel(self, channel, timeout=None):
+    def readline_channel(self, channel: int, timeout: float | None = None) -> Any:
         """Read a line from a channel."""
         if timeout is None:
             timeout = float("inf")
@@ -156,20 +166,18 @@ class WSClient:
             self.update(timeout=(timeout - time.time() + start))
         return b"" if self.binary else ""
 
-    def write_channel(self, channel, data):
+    def write_channel(self, channel: int, data: str | bytes) -> None:
         """Write data to a channel."""
         # check if we're writing binary data or not
-        binary = type(data) == bytes
-        opcode = ABNF.OPCODE_BINARY if binary else ABNF.OPCODE_TEXT
-
-        channel_prefix = chr(channel)
-        if binary:
-            channel_prefix = bytes(channel_prefix, "ascii")
-
-        payload = channel_prefix + data
+        if isinstance(data, bytes):
+            opcode = ABNF.OPCODE_BINARY
+            payload: bytes | str = bytes(chr(channel), "ascii") + data
+        else:
+            opcode = ABNF.OPCODE_TEXT
+            payload = chr(channel) + data
         self.sock.send(payload, opcode=opcode)
 
-    def close_channel(self, channel):
+    def close_channel(self, channel: int) -> None:
         """Close a channel (v5 protocol only)."""
         if self.subprotocol != V5_CHANNEL_PROTOCOL:
             return
@@ -177,31 +185,31 @@ class WSClient:
         self.sock.send(data, opcode=ABNF.OPCODE_BINARY)
         self._closed_channels.add(channel)
 
-    def peek_stdout(self, timeout=0):
+    def peek_stdout(self, timeout: float | None = 0) -> Any:
         """Same as peek_channel with channel=1."""
         return self.peek_channel(STDOUT_CHANNEL, timeout=timeout)
 
-    def read_stdout(self, timeout=None):
+    def read_stdout(self, timeout: float | None = None) -> Any:
         """Same as read_channel with channel=1."""
         return self.read_channel(STDOUT_CHANNEL, timeout=timeout)
 
-    def readline_stdout(self, timeout=None):
+    def readline_stdout(self, timeout: float | None = None) -> Any:
         """Same as readline_channel with channel=1."""
         return self.readline_channel(STDOUT_CHANNEL, timeout=timeout)
 
-    def peek_stderr(self, timeout=0):
+    def peek_stderr(self, timeout: float | None = 0) -> Any:
         """Same as peek_channel with channel=2."""
         return self.peek_channel(STDERR_CHANNEL, timeout=timeout)
 
-    def read_stderr(self, timeout=None):
+    def read_stderr(self, timeout: float | None = None) -> Any:
         """Same as read_channel with channel=2."""
         return self.read_channel(STDERR_CHANNEL, timeout=timeout)
 
-    def readline_stderr(self, timeout=None):
+    def readline_stderr(self, timeout: float | None = None) -> Any:
         """Same as readline_channel with channel=2."""
         return self.readline_channel(STDERR_CHANNEL, timeout=timeout)
 
-    def read_all(self):
+    def read_all(self) -> Any:
         """Return buffered data received on stdout and stderr channels.
         This is useful for non-interactive call where a set of command passed
         to the API call and their result is needed after the call is concluded.
@@ -215,34 +223,42 @@ class WSClient:
         self._channels = {}
         return out
 
-    def is_open(self):
+    def is_open(self) -> bool:
         """True if the connection is still alive."""
         return self._connected
 
-    def write_stdin(self, data):
+    def write_stdin(self, data: str | bytes) -> None:
         """The same as write_channel with channel=0."""
         self.write_channel(STDIN_CHANNEL, data)
 
-    def _frames_immediately_available(self):
+    def _frames_immediately_available(self) -> bool:
         """Return True if at least one more frame is already waiting on
         the socket and can be read without blocking."""
         # Prefer poll over select for the same reasons as in update().
+        sock = self.sock.sock
+        if sock is None:
+            return False
         if hasattr(select, "poll"):
             poll = select.poll()
-            poll.register(self.sock.sock, select.POLLIN)
-            r = poll.poll(0)
-            poll.unregister(self.sock.sock)
+            poll.register(sock, select.POLLIN)
+            r: Any = poll.poll(0)
+            poll.unregister(sock)
         else:
-            r, _, _ = select.select((self.sock.sock, ), (), (), 0)
+            r, _, _ = select.select((sock, ), (), (), 0)
         return bool(r)
 
-    def update(self, timeout=0):
+    def update(self, timeout: float | None = 0) -> None:
         """Update channel buffers with all complete frames of input that
         are available, waiting at most `timeout` seconds for the first
         one."""
         if not self.is_open():
             return
         if not self.sock.connected:
+            self._connected = False
+            return
+
+        sock = self.sock.sock
+        if sock is None:
             self._connected = False
             return
 
@@ -253,8 +269,8 @@ class WSClient:
         # underlying socket. Without this check the buffered frames would
         # only be delivered once new data arrives on the socket, and would be
         # lost if it never does.
-        if (isinstance(self.sock.sock, ssl.SSLSocket)
-                and self.sock.sock.pending()):
+        r: Any
+        if isinstance(sock, ssl.SSLSocket) and sock.pending():
             r = True
         # The options here are:
         # select.select() - this will work on most OS, however, it has a
@@ -267,18 +283,18 @@ class WSClient:
         #                   However, only works on linux.
         elif hasattr(select, "poll"):
             poll = select.poll()
-            poll.register(self.sock.sock, select.POLLIN)
+            poll.register(sock, select.POLLIN)
             if timeout is not None and timeout != float("inf"):
                 timeout *= 1_000  # poll method uses milliseconds as the time unit
             else:
                 timeout = None
             r = poll.poll(timeout)
-            poll.unregister(self.sock.sock)
+            poll.unregister(sock)
         else:
             if timeout == float("inf"):
                 timeout = None
             r, _, _ = select.select(
-                (self.sock.sock, ), (), (), timeout)
+                (sock, ), (), (), timeout)
 
         while r:
             op_code, frame = self.sock.recv_data_frame(True)
@@ -288,34 +304,34 @@ class WSClient:
                     self._ping_stop_event.set()
                 return
             elif op_code == ABNF.OPCODE_BINARY or op_code == ABNF.OPCODE_TEXT:
-                data = frame.data
-                if len(data) > 0:
+                raw_data = frame.data
+                if len(raw_data) > 0:
                     # Parse channel from raw bytes to support v5 CLOSE signal AND avoid charset issues
-                    channel = data[0]
+                    channel = raw_data[0]
                     # In Py3, iterating bytes gives int, but indexing bytes gives int.
                     # websocket-client frame.data might be bytes.
 
-                    if channel == CLOSE_CHANNEL and self.subprotocol == V5_CHANNEL_PROTOCOL: # v5 CLOSE
-                         if len(data) > 1:
-                             # data[1] is already int in Py3 bytes
-                             close_chan = data[1]
-                             self._closed_channels.add(close_chan)
-                         return
+                    if channel == CLOSE_CHANNEL and self.subprotocol == V5_CHANNEL_PROTOCOL:  # v5 CLOSE
+                        if len(raw_data) > 1:
+                            # data[1] is already int in Py3 bytes
+                            close_chan = raw_data[1]
+                            self._closed_channels.add(close_chan)
+                        return
 
-                    data = data[1:]
+                    payload: bytes | str = raw_data[1:]
                     # Decode data if expected text
-                    if not self.binary:
-                        data = data.decode("utf-8", "replace")
+                    if not self.binary and isinstance(payload, bytes):
+                        payload = payload.decode("utf-8", "replace")
 
-                    if data:
+                    if payload:
                         if channel in [STDOUT_CHANNEL, STDERR_CHANNEL]:
                             # keeping all messages in the order they received
                             # for non-blocking call.
-                            self._all.write(data)
+                            self._all.write(payload)  # type: ignore[arg-type]
                         if channel not in self._channels:
-                            self._channels[channel] = data
+                            self._channels[channel] = payload
                         else:
-                            self._channels[channel] += data
+                            self._channels[channel] += payload
 
             # Output larger than the websocket frame size (e.g. long exec
             # stdout) arrives as a sequence of frames. Consume every frame
@@ -324,25 +340,28 @@ class WSClient:
             # output truncated at a frame boundary.
             r = self._frames_immediately_available()
 
-    def run_forever(self, timeout=None):
+    def run_forever(self, timeout: RequestTimeout = None) -> None:
         """Wait till connection is closed or timeout reached. Buffer any input
         received during this time."""
         try:
-            if timeout:
-                if isinstance(timeout, tuple) and len(timeout) == 2:
-                    timeout = timeout[1]
-                if timeout:
-                    start = time.time()
-                    while self.is_open() and time.time() - start < timeout:
-                        self.update(timeout=(timeout - time.time() + start))
-                    return
+            read_timeout: float | None
+            if isinstance(timeout, tuple) and len(timeout) == 2:
+                read_timeout = timeout[1]
+            else:
+                read_timeout = timeout
+            if read_timeout:
+                start = time.time()
+                while self.is_open() and time.time() - start < read_timeout:
+                    self.update(timeout=(read_timeout - time.time() + start))
+                return
             while self.is_open():
                 self.update(timeout=None)
         finally:
             if hasattr(self, '_ping_stop_event') and self._ping_stop_event:
                 self._ping_stop_event.set()
+
     @property
-    def returncode(self):
+    def returncode(self) -> int | None:
         """
         The return code, A None value indicates that the process hasn't
         terminated yet.
@@ -359,7 +378,7 @@ class WSClient:
                     self._returncode = int(err['details']['causes'][0]['message'])
             return self._returncode
 
-    def close(self, **kwargs):
+    def close(self, **kwargs: Any) -> None:
         """
         close websocket connection.
         """
@@ -372,16 +391,17 @@ class WSClient:
 
 class WSResponse:
 
-    def __init__(self, data, status):
+    def __init__(self, data: Any, status: int) -> None:
         self.status = status
         self.data = data
 
-    def getheader(self, name, default=None):
+    def getheader(self, name: str, default: str | None = None) -> str | None:
         """Returns a given response header."""
         return None
 
+
 class PortForward:
-    def __init__(self, websocket, ports):
+    def __init__(self, websocket: WebSocket, ports: Sequence[int]) -> None:
         """A websocket client with support for port forwarding.
 
         Port Forward command sends on 2 channels per port, a read/write
@@ -390,7 +410,7 @@ class PortForward:
         """
 
         self.websocket = websocket
-        self.local_ports = {}
+        self.local_ports: dict[int, PortForward._Port] = {}
         for ix, port_number in enumerate(ports):
             self.local_ports[port_number] = self._Port(ix, port_number)
         # There is a thread run per PortForward instance which performs the translation between the
@@ -404,25 +424,25 @@ class PortForward:
         proxy.start()
 
     @property
-    def connected(self):
-        return self.websocket.connected
+    def connected(self) -> bool:
+        return bool(self.websocket.connected)
 
-    def socket(self, port_number):
+    def socket(self, port_number: int) -> 'PortForward._Port._Socket':
         if port_number not in self.local_ports:
             raise ValueError("Invalid port number")
         return self.local_ports[port_number].socket
 
-    def error(self, port_number):
+    def error(self, port_number: int) -> str | None:
         if port_number not in self.local_ports:
             raise ValueError("Invalid port number")
         return self.local_ports[port_number].error
 
-    def close(self):
+    def close(self) -> None:
         for port in self.local_ports.values():
             port.socket.close()
 
     class _Port:
-        def __init__(self, ix, port_number):
+        def __init__(self, ix: int, port_number: int) -> None:
             # The remote port number
             self.port_number = port_number
             # The websocket channel byte number for this port
@@ -439,18 +459,18 @@ class PortForward:
             # socket.
             self.socket = self._Socket(s)
             # Data accumulated from the websocket to be sent to the python application.
-            self.data = b''
+            self.data: bytes = b''
             # All data sent from kubernetes on the port error channel.
-            self.error = None
+            self.error: str | None = None
 
         class _Socket:
-            def __init__(self, socket):
-                self._socket = socket
+            def __init__(self, sock: socket.socket) -> None:
+                self._socket = sock
 
-            def __getattr__(self, name):
+            def __getattr__(self, name: str) -> Any:
                 return getattr(self._socket, name)
 
-            def setsockopt(self, level, optname, value):
+            def setsockopt(self, level: int, optname: int, value: Any) -> None:
                 # The following socket option is not valid with a socket created from socketpair,
                 # and is set by the http.client.HTTPConnection.connect method.
                 if level == socket.IPPROTO_TCP and optname == socket.TCP_NODELAY:
@@ -458,10 +478,10 @@ class PortForward:
                 self._socket.setsockopt(level, optname, value)
 
     # Proxy all socket data between the python code and the kubernetes websocket.
-    def _proxy(self):
-        channel_ports = []
-        channel_initialized = []
-        local_ports = {}
+    def _proxy(self) -> None:
+        channel_ports: list[PortForward._Port] = []
+        channel_initialized: list[bool] = []
+        local_ports: dict[socket.socket, PortForward._Port] = {}
         for port in self.local_ports.values():
             # Setup the data channel for this port number
             channel_ports.append(port)
@@ -474,8 +494,8 @@ class PortForward:
         # The data to send on the websocket socket
         kubernetes_data = b''
         while True:
-            rlist = [] # List of sockets to read from
-            wlist = [] # List of sockets to write to
+            rlist: list[Any] = []  # List of sockets to read from
+            wlist: list[Any] = []  # List of sockets to write to
             if self.websocket.connected:
                 rlist.append(self.websocket)
                 if kubernetes_data:
@@ -551,6 +571,7 @@ class PortForward:
                             port.python.close()
             for sock in w:
                 if sock == self.websocket:
+                    assert self.websocket.sock is not None
                     sent = self.websocket.sock.send(kubernetes_data)
                     kubernetes_data = kubernetes_data[sent:]
                 else:
@@ -560,7 +581,10 @@ class PortForward:
                         port.data = port.data[sent:]
 
 
-def get_websocket_url(url, query_params=None):
+def get_websocket_url(
+    url: str,
+    query_params: Sequence[tuple[str, Any]] | None = None,
+) -> str:
     parsed_url = urlparse(url)
     parts = list(parsed_url)
     if parsed_url.scheme == 'http':
@@ -568,7 +592,7 @@ def get_websocket_url(url, query_params=None):
     elif parsed_url.scheme == 'https':
         parts[0] = 'wss'
     if query_params:
-        query = []
+        query: list[tuple[str, Any]] = []
         for key, value in query_params:
             if key == 'command' and isinstance(value, list):
                 for command in value:
@@ -580,7 +604,7 @@ def get_websocket_url(url, query_params=None):
     return urlunparse(parts)
 
 
-def _ssl_context_with_ca_data(configuration):
+def _ssl_context_with_ca_data(configuration: Configuration) -> ssl.SSLContext:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     if configuration.assert_hostname is not None:
         context.check_hostname = bool(configuration.assert_hostname)
@@ -594,12 +618,17 @@ def _ssl_context_with_ca_data(configuration):
     return context
 
 
-def create_websocket(configuration, url, headers=None, _request_timeout=None):
+def create_websocket(
+    configuration: Configuration,
+    url: str,
+    headers: Mapping[str, str] | None = None,
+    _request_timeout: RequestTimeout = None,
+) -> WebSocket:
     enableTrace(False)
 
     # We just need to pass the Authorization, ignore all the other
     # http headers we get from the generated code
-    header = []
+    header: list[str] = []
     lower_headers = {k.lower(): v for k, v in headers.items()} if headers else {}
     if 'authorization' in lower_headers:
         header.append("authorization: %s" % lower_headers['authorization'])
@@ -609,6 +638,7 @@ def create_websocket(configuration, url, headers=None, _request_timeout=None):
     else:
         header.append("sec-websocket-protocol: %s,%s" % (V5_CHANNEL_PROTOCOL, V4_CHANNEL_PROTOCOL))
 
+    ssl_opts: dict[str, Any]
     if url.startswith('wss://') and configuration.verify_ssl:
         ssl_opts = {
             'cert_reqs': ssl.CERT_REQUIRED,
@@ -631,11 +661,11 @@ def create_websocket(configuration, url, headers=None, _request_timeout=None):
         ssl_opts['server_hostname'] = configuration.tls_server_name
 
     websocket = WebSocket(sslopt=ssl_opts, skip_utf8_validation=False)
-    connect_opt = {
+    connect_opt: dict[str, Any] = {
          'header': header
     }
 
-    read_timeout = None
+    read_timeout: float | None = None
     if _request_timeout:
         if isinstance(_request_timeout, (int, float)):
             connect_opt['timeout'] = _request_timeout
@@ -648,7 +678,7 @@ def create_websocket(configuration, url, headers=None, _request_timeout=None):
     if configuration.proxy or configuration.proxy_headers:
         connect_opt = websocket_proxycare(connect_opt, configuration, url, headers)
 
-    websocket.connect(url, **connect_opt)
+    websocket.connect(url, **connect_opt)  # type: ignore[no-untyped-call]
     if _request_timeout is not None:
         websocket.settimeout(read_timeout)
     if hasattr(websocket, 'sock') and websocket.sock:
@@ -664,7 +694,13 @@ def create_websocket(configuration, url, headers=None, _request_timeout=None):
             pass
     return websocket
 
-def websocket_proxycare(connect_opt, configuration, url, headers):
+
+def websocket_proxycare(
+    connect_opt: dict[str, Any],
+    configuration: Configuration,
+    url: str,
+    headers: Mapping[str, str] | None,
+) -> dict[str, Any]:
     """ An internal function to be called in api-client when a websocket
         create is requested.
     """
@@ -690,7 +726,12 @@ def websocket_proxycare(connect_opt, configuration, url, headers):
     return(connect_opt)
 
 
-def websocket_call(configuration, _method, url, **kwargs):
+def websocket_call(
+    configuration: Configuration,
+    _method: str,
+    url: str,
+    **kwargs: Any,
+) -> WSClient | WSResponse:
     """An internal function to be called in api-client when a websocket
     connection is required. method, url, and kwargs are the parameters of
     apiClient.request method."""
@@ -709,16 +750,21 @@ def websocket_call(configuration, _method, url, **kwargs):
         if not _preload_content:
             return client
         client.run_forever(timeout=_request_timeout)
-        all = client.read_all()
+        all_data = client.read_all()
         if binary:
-            return WSResponse(data=all, status=200)
+            return WSResponse(data=all_data, status=200)
         else:
-            return WSResponse(data='%s' % ''.join(all), status=200)
+            return WSResponse(data='%s' % ''.join(all_data), status=200)
     except (Exception, KeyboardInterrupt, SystemExit) as e:
         raise ApiException(status=0, reason=str(e))
 
 
-def portforward_call(configuration, _method, url, **kwargs):
+def portforward_call(
+    configuration: Configuration,
+    _method: str,
+    url: str,
+    **kwargs: Any,
+) -> PortForward:
     """An internal function to be called in api-client when a websocket
     connection is required for port forwarding. args and kwargs are the
     parameters of apiClient.request method."""
@@ -727,7 +773,7 @@ def portforward_call(configuration, _method, url, **kwargs):
     if query_params is None:
         query_params = parse_qsl(urlparse(url).query, keep_blank_values=True)
 
-    ports = []
+    ports: list[int] = []
     for param, value in query_params:
         if param == 'ports':
             for port in value.split(','):
