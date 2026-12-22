@@ -15,6 +15,7 @@ from typing import Annotated, Any, List
 
 import datetime
 import re
+import warnings
 
 import durationpy
 from pydantic import AfterValidator, BeforeValidator, PlainSerializer
@@ -30,7 +31,43 @@ maxDuration_ms = (((99999 * 3600) + (59 * 60) + 59) * 1_000) + 999
 
 # Go's time.Duration format and range.
 reGoDuration = re.compile(r'[-+]?(0|(([0-9]+\.?[0-9]*|\.[0-9]+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)')
-maxGoDuration = datetime.timedelta(microseconds=(2 ** 63 - 1) // 1000)
+_MAX_GO_DURATION_MICROS = (2 ** 63 - 1) // 1000
+maxGoDuration = datetime.timedelta(microseconds=_MAX_GO_DURATION_MICROS)
+
+_NS_PER_UNIT = {
+    "ns": 1,
+    "us": 1_000,
+    "\u00b5s": 1_000,
+    "\u03bcs": 1_000,
+    "ms": 1_000_000,
+    "s": 1_000_000_000,
+    "m": 60 * 1_000_000_000,
+    "h": 3_600 * 1_000_000_000,
+}
+reGoDurationPart = re.compile(r"([0-9]+\.?[0-9]*|\.[0-9]+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h)")
+
+
+def _exact_nanoseconds(value: str) -> int:
+    """Return the value of a Go duration string in nanoseconds.
+
+    Uses integer arithmetic only: a Decimal context would round long inputs
+    (28 significant digits by default) and could hide a sub-microsecond value.
+    Each part's fractional nanoseconds are truncated, as Go's
+    time.ParseDuration does, so "500.5ns499.5ns" is 999ns and not 1000ns.
+    """
+    negative = value.startswith("-")
+    body = value.lstrip("+-")
+    if body == "0":
+        return 0
+    total = 0
+    for number, unit in reGoDurationPart.findall(body):
+        whole, _, fraction = number.partition(".")
+        scale = _NS_PER_UNIT[unit]
+        part = int(whole or "0") * scale
+        if fraction:
+            part += int(fraction) * scale // (10 ** len(fraction))
+        total += part
+    return -total if negative else total
 
 
 def parse_duration(duration: str) -> datetime.timedelta:
@@ -180,15 +217,46 @@ def format_duration(delta: datetime.timedelta) -> str:
 
 
 def _parse_go_duration(value: Any) -> Any:
+    """Parse a Go duration string into a timedelta.
+
+    A datetime.timedelta holds microseconds, so a value with sub-microsecond
+    precision is rounded to the nearest microsecond and a UserWarning says so.
+    A non-zero duration never rounds away to zero: "1ns" is 1us, not 0s, since
+    a timeout that silently becomes no timeout is the failure this guards
+    against. Go's own int64 range is checked before the value is rounded.
+    """
     if not isinstance(value, str):
         return value
     if not reGoDuration.fullmatch(value):
         raise ValueError("Invalid duration format: {}".format(value))
-    try:
-        return durationpy.from_str(value)
-    except OverflowError:
-        # older durationpy lets this escape, pydantic only catches ValueError
+    ns = _exact_nanoseconds(value)
+    if abs(ns) > 2 ** 63 - 1:
         raise ValueError("Duration out of range: {}".format(value))
+
+    micros, remainder = divmod(abs(ns), 1_000)
+    if remainder:
+        # Round half away from zero, but never round a non-zero duration down
+        # to zero, and never round past maxGoDuration: Go accepts durations
+        # within a microsecond of math.MaxInt64, and those must still validate.
+        if (remainder * 2 >= 1_000 or not micros) and micros < _MAX_GO_DURATION_MICROS:
+            micros += 1
+
+    # Build the timedelta from the integer nanoseconds: durationpy goes through
+    # float64 seconds, which cannot hold a 1us component near maxGoDuration.
+    delta = datetime.timedelta(microseconds=micros)
+    if ns < 0:
+        delta = -delta
+
+    if remainder:
+        warnings.warn(
+            "Duration {} has sub-microsecond precision; a timedelta holds "
+            "microseconds, so it is rounded to {}".format(
+                value, _format_go_duration(delta)),
+            UserWarning,
+            stacklevel=3,
+        )
+
+    return delta
 
 
 def _check_go_duration_range(value: datetime.timedelta) -> datetime.timedelta:
@@ -225,6 +293,10 @@ def _format_go_duration(value: datetime.timedelta) -> str:
 
 
 # metav1.Duration for pydantic models
+# metav1.Duration is a Go duration string, which has nanosecond precision, but
+# datetime.timedelta holds microseconds. A sub-microsecond value is therefore
+# rounded to the nearest microsecond, never down to zero, and parsing warns
+# when that happens.
 Duration = Annotated[
     datetime.timedelta,
     BeforeValidator(_parse_go_duration),
