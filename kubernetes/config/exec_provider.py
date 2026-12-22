@@ -101,7 +101,8 @@ class ExecProvider:
         exit_code = process.wait()
         if exit_code != 0:
             msg = 'exec: process returned %d' % exit_code
-            stderr = stderr.strip()
+            # stderr is not captured (None) when it goes to the terminal
+            stderr = (stderr or '').strip()
             if stderr:
                 msg += '. %s' % stderr
             raise ConfigException(msg)
