@@ -19,7 +19,7 @@ import socket
 import ssl
 import threading
 import time
-from typing import Any, NoReturn
+from typing import Any, NoReturn, Protocol
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import certifi
@@ -83,7 +83,7 @@ class WSClient:
             configuration, url, headers, _request_timeout=_request_timeout)
         self.subprotocol = getattr(self.sock, 'subprotocol', None)
         if not self.subprotocol and self.sock:
-            headers_dict = self.sock.getheaders()  # type: ignore[no-untyped-call]
+            headers_dict = self.sock.getheaders()
             if headers_dict:
                 for k, v in headers_dict.items():
                     if k.lower() == 'sec-websocket-protocol':
@@ -400,6 +400,13 @@ class WSResponse:
         return None
 
 
+class PortForwardSocket(Protocol):
+    """Socket wrapper interface returned by PortForward.socket()."""
+
+    def setsockopt(self, level: int, optname: int, value: Any) -> None: ...
+    def __getattr__(self, name: str) -> Any: ...
+
+
 class PortForward:
     def __init__(self, websocket: WebSocket, ports: Sequence[int]) -> None:
         """A websocket client with support for port forwarding.
@@ -427,7 +434,7 @@ class PortForward:
     def connected(self) -> bool:
         return bool(self.websocket.connected)
 
-    def socket(self, port_number: int) -> 'PortForward._Port._Socket':
+    def socket(self, port_number: int) -> PortForwardSocket:
         if port_number not in self.local_ports:
             raise ValueError("Invalid port number")
         return self.local_ports[port_number].socket
@@ -571,7 +578,8 @@ class PortForward:
                             port.python.close()
             for sock in w:
                 if sock == self.websocket:
-                    assert self.websocket.sock is not None
+                    if self.websocket.sock is None:
+                        continue
                     sent = self.websocket.sock.send(kubernetes_data)
                     kubernetes_data = kubernetes_data[sent:]
                 else:
@@ -698,7 +706,7 @@ def create_websocket(
 def websocket_proxycare(
     connect_opt: dict[str, Any],
     configuration: Configuration,
-    url: str,
+    url: str | None,
     headers: Mapping[str, str] | None,
 ) -> dict[str, Any]:
     """ An internal function to be called in api-client when a websocket

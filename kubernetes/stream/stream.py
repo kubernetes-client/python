@@ -47,7 +47,7 @@ def _websocket_request(
         header_params: dict[str, Any] | None = None,
         body: Any = None,
         post_params: Any = None,
-        _request_timeout: float | tuple[float | None, float | None] | None = None,
+        _request_timeout: ws_client.RequestTimeout = None,
     ) -> SimpleNamespace:
         req_kwargs: dict[str, Any] = dict(
             headers=header_params,
@@ -114,6 +114,17 @@ def stream(
     ping_interval: float | None = ...,
     **kwargs: Any,
 ) -> str: ...
+
+
+@overload
+def stream(
+    api_method: Callable[..., Any],
+    *args: Any,
+    _preload_content: Literal[True] = ...,
+    binary: bool,
+    ping_interval: float | None = ...,
+    **kwargs: Any,
+) -> str | bytes: ...
 
 
 @overload
