@@ -23,6 +23,12 @@ from .exec_provider import ExecProvider
 from .kube_config import ConfigNode
 
 
+def mock_tty_stdout():
+    stdout = mock.MagicMock()
+    stdout.isatty.return_value = True
+    return mock.patch('sys.stdout', new=stdout)
+
+
 class ExecProviderTest(unittest.TestCase):
 
     def setUp(self):
@@ -69,6 +75,20 @@ class ExecProviderTest(unittest.TestCase):
             ep.run()
         self.assertIn('exec: process returned %d' %
                       instance.wait.return_value, context.exception.args[0])
+
+    @mock.patch('subprocess.Popen')
+    def test_error_code_returned_interactive(self, mock):
+        # In a terminal stderr goes to sys.stderr, so communicate() gives
+        # None for it.
+        instance = mock.return_value
+        instance.wait.return_value = 1
+        instance.communicate.return_value = ('', None)
+        with mock_tty_stdout():
+            with self.assertRaises(ConfigException) as context:
+                ep = ExecProvider(self.input_ok, None)
+                ep.run()
+        self.assertEqual('exec: process returned 1',
+                         context.exception.args[0])
 
     @mock.patch('subprocess.Popen')
     def test_nonjson_output_returned(self, mock):
