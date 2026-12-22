@@ -12,18 +12,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import functools
+from collections.abc import Callable, Mapping
 from types import SimpleNamespace
+from typing import Any, Literal, overload
 
 from . import ws_client
 
 
-def _websocket_request(websocket_request, force_kwargs, api_method, *args, **kwargs):
+def _websocket_request(
+    websocket_request: Callable[..., Any],
+    force_kwargs: Mapping[str, Any] | None,
+    api_method: Callable[..., Any],
+    *args: Any,
+    **kwargs: Any,
+) -> Any:
     """Call a generated API method using the WebSocket transport."""
     if force_kwargs:
         for kwarg, value in force_kwargs.items():
             kwargs[kwarg] = value
-    api_client = api_method.__self__.api_client
+    api_client = api_method.__self__.api_client  # type: ignore[attr-defined]
     configuration = api_client.configuration
     preload_content = kwargs.pop('_preload_content', True)
     kwargs['_preload_content'] = False
@@ -35,14 +42,14 @@ def _websocket_request(websocket_request, force_kwargs, api_method, *args, **kwa
     # instead of emitting *_without_preload_content siblings. Keep generated
     # request serialization, then satisfy the raw-response shape it expects.
     def call_api(
-        method,
-        url,
-        header_params=None,
-        body=None,
-        post_params=None,
-        _request_timeout=None,
-    ):
-        req_kwargs = dict(
+        method: str,
+        url: str,
+        header_params: dict[str, Any] | None = None,
+        body: Any = None,
+        post_params: Any = None,
+        _request_timeout: ws_client.RequestTimeout = None,
+    ) -> SimpleNamespace:
+        req_kwargs: dict[str, Any] = dict(
             headers=header_params,
             body=body,
             post_params=post_params,
@@ -76,5 +83,83 @@ def _websocket_request(websocket_request, force_kwargs, api_method, *args, **kwa
     return response
 
 
-stream = functools.partial(_websocket_request, ws_client.websocket_call, None)
-portforward = functools.partial(_websocket_request, ws_client.portforward_call, {'_preload_content':False})
+@overload
+def stream(
+    api_method: Callable[..., Any],
+    *args: Any,
+    _preload_content: Literal[False],
+    binary: bool = ...,
+    ping_interval: float | None = ...,
+    **kwargs: Any,
+) -> ws_client.WSClient: ...
+
+
+@overload
+def stream(
+    api_method: Callable[..., Any],
+    *args: Any,
+    _preload_content: Literal[True] = ...,
+    binary: Literal[True],
+    ping_interval: float | None = ...,
+    **kwargs: Any,
+) -> bytes: ...
+
+
+@overload
+def stream(
+    api_method: Callable[..., Any],
+    *args: Any,
+    _preload_content: Literal[True] = ...,
+    binary: Literal[False] = ...,
+    ping_interval: float | None = ...,
+    **kwargs: Any,
+) -> str: ...
+
+
+@overload
+def stream(
+    api_method: Callable[..., Any],
+    *args: Any,
+    _preload_content: Literal[True] = ...,
+    binary: bool,
+    ping_interval: float | None = ...,
+    **kwargs: Any,
+) -> str | bytes: ...
+
+
+@overload
+def stream(
+    api_method: Callable[..., Any],
+    *args: Any,
+    _preload_content: bool = ...,
+    binary: bool = ...,
+    ping_interval: float | None = ...,
+    **kwargs: Any,
+) -> str | bytes | ws_client.WSClient: ...
+
+
+def stream(
+    api_method: Callable[..., Any],
+    *args: Any,
+    **kwargs: Any,
+) -> Any:
+    """Call a generated API method using the WebSocket exec/attach transport."""
+    return _websocket_request(
+        ws_client.websocket_call, None, api_method, *args, **kwargs
+    )
+
+
+def portforward(
+    api_method: Callable[..., Any],
+    *args: Any,
+    **kwargs: Any,
+) -> ws_client.PortForward:
+    """Call a generated API method using the WebSocket port-forward transport."""
+    result: ws_client.PortForward = _websocket_request(
+        ws_client.portforward_call,
+        {'_preload_content': False},
+        api_method,
+        *args,
+        **kwargs,
+    )
+    return result
