@@ -31,7 +31,8 @@ maxDuration_ms = (((99999 * 3600) + (59 * 60) + 59) * 1_000) + 999
 
 # Go's time.Duration format and range.
 reGoDuration = re.compile(r'[-+]?(0|(([0-9]+\.?[0-9]*|\.[0-9]+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)')
-maxGoDuration = datetime.timedelta(microseconds=(2 ** 63 - 1) // 1000)
+_MAX_GO_DURATION_MICROS = (2 ** 63 - 1) // 1000
+maxGoDuration = datetime.timedelta(microseconds=_MAX_GO_DURATION_MICROS)
 
 _NS_PER_UNIT = {
     "ns": 1,
@@ -234,20 +235,28 @@ def _parse_go_duration(value: Any) -> Any:
 
     micros, remainder = divmod(abs(ns), 1_000)
     if remainder:
-        # Round half away from zero, but never round a non-zero duration to zero
-        if remainder * 2 >= 1_000 or not micros:
+        # Round half away from zero, but never round a non-zero duration down
+        # to zero, and never round past maxGoDuration: Go accepts durations
+        # within a microsecond of math.MaxInt64, and those must still validate.
+        if (remainder * 2 >= 1_000 or not micros) and micros < _MAX_GO_DURATION_MICROS:
             micros += 1
-        warnings.warn(
-            "Duration {} has sub-microsecond precision; a timedelta holds "
-            "microseconds, so it is rounded to {}us".format(value, micros),
-            UserWarning,
-            stacklevel=3,
-        )
 
     # Build the timedelta from the integer nanoseconds: durationpy goes through
     # float64 seconds, which cannot hold a 1us component near maxGoDuration.
     delta = datetime.timedelta(microseconds=micros)
-    return -delta if ns < 0 else delta
+    if ns < 0:
+        delta = -delta
+
+    if remainder:
+        warnings.warn(
+            "Duration {} has sub-microsecond precision; a timedelta holds "
+            "microseconds, so it is rounded to {}".format(
+                value, _format_go_duration(delta)),
+            UserWarning,
+            stacklevel=3,
+        )
+
+    return delta
 
 
 def _check_go_duration_range(value: datetime.timedelta) -> datetime.timedelta:
