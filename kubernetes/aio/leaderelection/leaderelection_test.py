@@ -19,6 +19,8 @@ import unittest
 from collections.abc import Callable
 from unittest import IsolatedAsyncioTestCase
 
+import aiohttp
+
 from kubernetes.aio.client.rest import ApiException
 from kubernetes.aio.leaderelection import electionconfig, leaderelection
 from kubernetes.aio.leaderelection.leaderelectionrecord import (
@@ -319,6 +321,124 @@ class LeaderElectionTest(IsolatedAsyncioTestCase):
         elapsed = stopped_at - renew_started.result()
         self.assertGreater(elapsed, config.renew_deadline - 0.5)
         self.assertLess(elapsed, config.lease_duration)
+
+    async def test_leader_stops_at_renew_deadline_when_lock_raises(self) -> None:
+        """A transport error from the lock fails the renew, not run()."""
+        loop = asyncio.get_running_loop()
+        renew_attempts = []
+        leading_cancelled = loop.create_future()
+        leadership_history = []
+
+        async def on_renew():
+            renew_attempts.append(loop.time())
+            # The API server went away.
+            raise aiohttp.ServerDisconnectedError()
+
+        async def on_started_leading():
+            leadership_history.append("start leading")
+            try:
+                await loop.create_future()
+            except asyncio.CancelledError:
+                leading_cancelled.set_result(None)
+                raise
+
+        async def on_stopped_leading():
+            leadership_history.append("stop leading")
+
+        config = electionconfig.Config(
+            lock=RenewHookLock(on_renew),
+            lease_duration=2,
+            renew_deadline=1.5,
+            retry_period=1,
+            onstarted_leading=on_started_leading(),
+            onstopped_leading=on_stopped_leading(),
+        )
+
+        await asyncio.wait_for(leaderelection.LeaderElection(config).run(), 10)
+        stopped_at = loop.time()
+        await asyncio.wait_for(leading_cancelled, 1)
+
+        self.assert_history(leadership_history, ["start leading", "stop leading"])
+        self.assertGreater(len(renew_attempts), 1)
+        elapsed = stopped_at - renew_attempts[0]
+        self.assertGreater(elapsed, config.renew_deadline - 0.5)
+        self.assertLess(elapsed, config.lease_duration)
+
+    async def test_follower_retries_after_lock_raises(self) -> None:
+        """Transport errors while acquiring are retried, not ending run()."""
+        failed = []
+        leadership_history = []
+
+        class FlakyLock(RenewHookLock):
+            async def get(self, name, namespace):
+                if "get" not in failed:
+                    failed.append("get")
+                    raise asyncio.TimeoutError()
+                return await super().get(name, namespace)
+
+            async def create(self, name, namespace, election_record):
+                if "create" not in failed:
+                    failed.append("create")
+                    raise aiohttp.ClientOSError(104, "Connection reset by peer")
+                return await super().create(name, namespace, election_record)
+
+        async def on_renew():
+            return False
+
+        async def on_started_leading():
+            leadership_history.append("start leading")
+
+        async def on_stopped_leading():
+            leadership_history.append("stop leading")
+
+        config = electionconfig.Config(
+            lock=FlakyLock(on_renew),
+            lease_duration=2,
+            renew_deadline=1.5,
+            retry_period=1,
+            onstarted_leading=on_started_leading(),
+            onstopped_leading=on_stopped_leading(),
+        )
+
+        await asyncio.wait_for(leaderelection.LeaderElection(config).run(), 10)
+
+        self.assertCountEqual(failed, ["get", "create"])
+        self.assert_history(leadership_history, ["start leading", "stop leading"])
+
+    async def test_lock_error_other_than_transport_ends_run(self) -> None:
+        """Only transport errors are retried; other lock errors end run()."""
+        errors = [
+            TypeError("unexpected argument"),
+            aiohttp.InvalidUrlClientError("http://[::1"),
+            aiohttp.NonHttpUrlClientError("localhost:6443"),
+        ]
+        for method in ("get", "create", "update"):
+            for error in errors:
+                with self.subTest(method=method, error=error):
+
+                    async def fail(*args, **kwargs):
+                        raise error
+
+                    lock = RenewHookLock(fail)
+                    if method != "update":
+                        setattr(lock, method, fail)
+
+                    async def on_started_leading():
+                        pass
+
+                    config = electionconfig.Config(
+                        lock=lock,
+                        lease_duration=2,
+                        renew_deadline=1.5,
+                        retry_period=1,
+                        onstarted_leading=on_started_leading,
+                        onstopped_leading=None,
+                    )
+
+                    with self.assertRaises(type(error)):
+                        await asyncio.wait_for(
+                            leaderelection.LeaderElection(config).run(), 5
+                        )
 
     async def test_cancel_during_successful_renew_stops_run(self) -> None:
         """Cancelling run() just as a renew succeeds must still cancel run()."""

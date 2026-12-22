@@ -20,6 +20,8 @@ import sys
 import time
 from http import HTTPStatus
 
+import aiohttp
+
 from kubernetes.aio.client.exceptions import ApiException
 from kubernetes.aio.leaderelection.electionconfig import Config
 from kubernetes.aio.leaderelection.leaderelectionrecord import (
@@ -27,6 +29,12 @@ from kubernetes.aio.leaderelection.leaderelectionrecord import (
 )
 
 logger = logging.getLogger(__name__)
+
+# A transport error from the lock, such as a lost connection to the API
+# server, fails only the current attempt, which the caller retries. An invalid
+# server or proxy URL is a configuration error and propagates like any other.
+_TRANSPORT_ERRORS = (aiohttp.ClientError, asyncio.TimeoutError)
+_URL_ERRORS = (aiohttp.InvalidURL, aiohttp.NonHttpUrlClientError)
 
 """
 This package implements leader election using an annotation in a Kubernetes
@@ -137,9 +145,19 @@ class LeaderElection:
         now = datetime.datetime.fromtimestamp(now_timestamp)
 
         # Check if lock is created
-        lock_status, old_election_record = await self.election_config.lock.get(
-            self.election_config.lock.name, self.election_config.lock.namespace
-        )
+        try:
+            lock_status, old_election_record = await self.election_config.lock.get(
+                self.election_config.lock.name, self.election_config.lock.namespace
+            )
+        except _URL_ERRORS:
+            raise
+        except _TRANSPORT_ERRORS as e:
+            logger.error(
+                "Error retrieving resource lock %s as %r",
+                self.election_config.lock.name,
+                e,
+            )
+            return False
 
         # create a default Election record for this candidate
         leader_election_record = LeaderElectionRecord(
@@ -178,11 +196,21 @@ class LeaderElection:
                 "%s is trying to create a lock",
                 leader_election_record.holder_identity,
             )
-            create_status = await self.election_config.lock.create(
-                name=self.election_config.lock.name,
-                namespace=self.election_config.lock.namespace,
-                election_record=leader_election_record,
-            )
+            try:
+                create_status = await self.election_config.lock.create(
+                    name=self.election_config.lock.name,
+                    namespace=self.election_config.lock.namespace,
+                    election_record=leader_election_record,
+                )
+            except _URL_ERRORS:
+                raise
+            except _TRANSPORT_ERRORS as e:
+                logger.error(
+                    "%s failed to create lock as %r",
+                    leader_election_record.holder_identity,
+                    e,
+                )
+                return False
 
             if not create_status:
                 logger.error(
@@ -249,11 +277,21 @@ class LeaderElection:
 
     async def update_lock(self, leader_election_record: LeaderElectionRecord) -> bool:
         # Update object with latest election record
-        update_status = await self.election_config.lock.update(
-            self.election_config.lock.name,
-            self.election_config.lock.namespace,
-            leader_election_record,
-        )
+        try:
+            update_status = await self.election_config.lock.update(
+                self.election_config.lock.name,
+                self.election_config.lock.namespace,
+                leader_election_record,
+            )
+        except _URL_ERRORS:
+            raise
+        except _TRANSPORT_ERRORS as e:
+            logger.error(
+                "%s failed to acquire lease as %r",
+                leader_election_record.holder_identity,
+                e,
+            )
+            return False
 
         if not update_status:
             logger.warning(
