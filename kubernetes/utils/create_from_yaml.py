@@ -186,7 +186,7 @@ def create_from_yaml(
         if "=" in yaml_implicit_resolvers:
             yaml_implicit_resolvers.pop("=")
 
-    if yaml_objects:
+    if yaml_objects is not None:
         return create_with(yaml_objects)
     elif yaml_file:
         with open(os.path.abspath(yaml_file)) as f:

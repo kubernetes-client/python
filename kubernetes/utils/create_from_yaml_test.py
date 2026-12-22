@@ -117,5 +117,20 @@ class CreateFromDictApplyTest(unittest.TestCase):
                     'team-b')
 
 
+class CreateFromYamlArgumentsTest(unittest.TestCase):
+
+    def test_empty_yaml_objects_is_not_treated_as_missing(self):
+        with mock.patch.object(
+                create_from_yaml_module, 'create_from_yaml_single_item') as create:
+            created = create_from_yaml_module.create_from_yaml(
+                None, yaml_objects=[])
+        self.assertEqual(created, [])
+        create.assert_not_called()
+
+    def test_missing_both_arguments_raises(self):
+        with self.assertRaises(ValueError):
+            create_from_yaml_module.create_from_yaml(None)
+
+
 if __name__ == '__main__':
     unittest.main()
