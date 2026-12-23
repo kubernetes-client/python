@@ -78,6 +78,18 @@ class TestCreateFromDict(unittest.TestCase):
                 create.assert_called_once()
                 self.assertEqual(create.call_args.args[1], resource)
 
+    def test_resource_kind_ending_in_list(self):
+        resource = {'apiVersion': 'resources.teleport.dev/v1',
+                    'kind': 'TeleportAccessList',
+                    'metadata': {'name': 'example'},
+                    'spec': {'title': 'Example'}}
+        with mock.patch.object(
+                create_from_yaml_module, 'create_from_yaml_single_item') as create:
+            create_from_yaml_module.create_from_dict(
+                None, dict(resource), apply=True)
+        create.assert_called_once()
+        self.assertEqual(create.call_args.args[1], resource)
+
 
 def config_map(**metadata):
     return {
