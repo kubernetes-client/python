@@ -12,13 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import math
-from decimal import Decimal, DecimalException, InvalidOperation
+from decimal import ROUND_UP, Decimal, DecimalException, InvalidOperation, localcontext
 
 _EXPONENTS = {
     "n": -3,
     "u": -2,
     "m": -1,
-    "K": 1,
     "k": 1,
     "M": 2,
     "G": 3,
@@ -29,6 +28,25 @@ _EXPONENTS = {
 
 # Only these prefixes exist in base 1024 (Ki, Mi, Gi, Ti, Pi, Ei).
 _BINARY_PREFIXES = "KMGTPE"
+
+# A quantity cannot hold more precision than one nano unit, and the API server
+# rounds anything finer up to it.
+_NANO = Decimal("0.000000001")
+
+
+def _round_up_to_nano(value: Decimal) -> Decimal:
+    """Round a value finer than 1n up to the nearest nano unit.
+
+    ``resource.ParseQuantity`` rounds away from zero at nano precision, so
+    ``0.1n`` comes back as ``1n`` and ``-0.1n`` as ``-1n``.
+    """
+    if value.as_tuple().exponent >= _NANO.as_tuple().exponent:
+        return value
+    with localcontext() as ctx:
+        # quantize needs room for every digit of the result, and the default
+        # context precision would silently round large values on the way.
+        ctx.prec = max(len(value.as_tuple().digits) + 12, 34)
+        return value.quantize(_NANO, rounding=ROUND_UP)
 
 
 def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
@@ -53,13 +71,13 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
         val = Decimal(quantity)
         if not val.is_finite():
             raise ValueError("Invalid number format: {}".format(quantity))
-        return val
+        return _round_up_to_nano(val)
 
     quantity = str(quantity)
     number: str | Decimal = quantity
     suffix = None
     if len(quantity) >= 2 and quantity[-1] == "i":
-        if quantity[-2] in _EXPONENTS:
+        if quantity[-2] in _BINARY_PREFIXES:
             number = quantity[:-2]
             suffix = quantity[-2:]
     elif len(quantity) >= 1 and quantity[-1] in _EXPONENTS:
@@ -74,24 +92,22 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
         raise ValueError("Invalid number format: {}".format(number))
 
     if suffix is None:
-        return number
+        return _round_up_to_nano(number)
 
     if suffix.endswith("i"):
         # handle SI inconsistency: "ki", "mi", "ni" and "ui" are not valid binary suffixes
         if suffix[0] not in _BINARY_PREFIXES:
             raise ValueError("{} has unknown suffix".format(quantity))
         base = 1024
+        exponent = Decimal(_BINARY_PREFIXES.index(suffix[0]) + 1)
     elif len(suffix) == 1:
         base = 1000
+        exponent = Decimal(_EXPONENTS[suffix[0]])
     else:
         raise ValueError("{} has unknown suffix".format(quantity))
 
-    if suffix[0] not in _EXPONENTS:
-        raise ValueError("{} has unknown suffix".format(quantity))
-
-    exponent = Decimal(_EXPONENTS[suffix[0]])
     try:
-        return number * (base ** exponent)
+        return _round_up_to_nano(number * (base ** exponent))
     except DecimalException as exc:
         raise ValueError("Invalid quantity: {}".format(quantity)) from exc
 
@@ -175,15 +191,14 @@ def format_quantity(
         if suffix[0] not in _BINARY_PREFIXES:
             raise ValueError(f"{quantity_value} has unknown suffix")
         base = 1024
+        exponent = Decimal(_BINARY_PREFIXES.index(suffix[0]) + 1)
     elif len(suffix) == 1:
         base = 1000
+        exponent = Decimal(_EXPONENTS[suffix[0]])
     else:
         raise ValueError(f"{quantity_value} has unknown suffix")
 
-    if suffix[0] not in _EXPONENTS:
-        raise ValueError(f"{quantity_value} has unknown suffix")
-
-    different_scale = quantity_value / (Decimal(base) ** _EXPONENTS[suffix[0]])
+    different_scale = quantity_value / (Decimal(base) ** exponent)
     if quantize is not None:
         different_scale = different_scale.quantize(quantize)
     return format(different_scale, "f") + suffix

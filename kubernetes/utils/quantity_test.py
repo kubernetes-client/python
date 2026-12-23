@@ -69,5 +69,73 @@ class TestFormatQuantity(unittest.TestCase):
         self.assertEqual(format_quantity(Decimal(1536), "Ki"), "1.5Ki")
 
 
+class TestParseQuantity(unittest.TestCase):
+    def test_parses_canonical_quantities(self):
+        cases = {
+            "1": Decimal("1"),
+            "0": Decimal("0"),
+            "100m": Decimal("0.1"),
+            "1500m": Decimal("1.5"),
+            "1k": Decimal("1000"),
+            "1M": Decimal("1000000"),
+            "1Ki": Decimal("1024"),
+            "1.5Ki": Decimal("1536.0"),
+            "0.5Gi": Decimal("536870912.0"),
+            "-1Gi": Decimal("-1073741824"),
+            "1n": Decimal("0.000000001"),
+            "1u": Decimal("0.000001"),
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(parse_quantity(value), expected)
+
+    def test_rejects_an_uppercase_k_suffix(self):
+        # The API server only accepts an uppercase K as the binary "Ki", so a
+        # manifest using "1K" is refused by the cluster.
+        with self.assertRaises(ValueError):
+            parse_quantity("1K")
+
+        with self.assertRaises(ValueError):
+            parse_quantity("1.5K")
+
+        self.assertEqual(parse_quantity("1k"), Decimal("1000"))
+        self.assertEqual(parse_quantity("1Ki"), Decimal("1024"))
+
+    def test_rounds_values_finer_than_nano(self):
+        # resource.ParseQuantity rounds away from zero at nano precision, so
+        # these match what the API server stores and returns.
+        cases = {
+            "0.1n": Decimal("0.000000001"),
+            "-0.1n": Decimal("-0.000000001"),
+            "0.5n": Decimal("0.000000001"),
+            "-0.5n": Decimal("-0.000000001"),
+            "0.0000000001": Decimal("0.000000001"),
+            "0.0000000004": Decimal("0.000000001"),
+            "1.0000000001": Decimal("1.000000001"),
+            "-1.0000000001": Decimal("-1.000000001"),
+            "1.5e-10": Decimal("0.000000001"),
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(parse_quantity(value), expected)
+
+    def test_leaves_nano_precision_alone(self):
+        cases = {
+            "1n": Decimal("0.000000001"),
+            "1.000000001": Decimal("1.000000001"),
+            "123456789012345678901234567890": Decimal(
+                "123456789012345678901234567890"
+            ),
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(parse_quantity(value), expected)
+
+    def test_rounds_numeric_input_finer_than_nano(self):
+        self.assertEqual(
+            parse_quantity(Decimal("0.0000000001")), Decimal("0.000000001")
+        )
+        self.assertEqual(parse_quantity(0.0000000001), Decimal("0.000000001"))
+
 if __name__ == "__main__":
     unittest.main()
