@@ -283,12 +283,15 @@ class Watch:
         kwargs['_preload_content'] = False
         self.resource_version = kwargs.get('resource_version')
 
-        # Do not attempt retries if user specifies a timeout.
-        # We want to ensure we are returning within that timeout.
-        # A timeout of 0 means the server does not time the watch out, so the
-        # watch is unbounded and retries stay enabled.
+        # Do not attempt retries if the caller bounds the watch with a timeout,
+        # so the call returns within it. A timeout of 0 does not bound it: the
+        # server falls back to its own default watch timeout (30-60 minutes by
+        # default) exactly as when the argument is omitted, so reconnects stay
+        # enabled, and None behaves the same. A negative value is not a bound
+        # either way: the server skips its fallback and expires at once, so
+        # retrying would spin.
         timeout_seconds = kwargs.get('timeout_seconds')
-        disable_retries = timeout_seconds is not None and timeout_seconds > 0
+        disable_retries = timeout_seconds is not None and timeout_seconds != 0
         retry_after_410 = False
         deserialize = kwargs.pop('deserialize', True)
         while True:
