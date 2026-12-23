@@ -11,6 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import math
 from decimal import Decimal, DecimalException, InvalidOperation
 
 _EXPONENTS = {
@@ -96,7 +97,7 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
 
 
 def format_quantity(
-    quantity_value: Decimal | int, suffix: str, quantize: Decimal | None = None
+    quantity_value: Decimal | int | float, suffix: str, quantize: Decimal | None = None
 ) -> str:
     """
     Takes a decimal and produces a string value in kubernetes' canonical quantity form,
@@ -119,8 +120,9 @@ def format_quantity(
     See https://github.com/kubernetes/apimachinery/blob/master/pkg/api/resource/quantity.go
 
     Input:
-    quantity: Decimal.  Quantity as a number which is supposed to converted to a string
-                        with SI suffix.
+    quantity_value: Decimal, int or float.
+                        Quantity as a number which is supposed to converted to a
+                        string with SI suffix.
     suffix: string.     The desired suffix/unit-of-measure of the output string
     quantize: Decimal.  Can be used to round/quantize the value before the string
                         is returned. Defaults to None.
@@ -129,11 +131,45 @@ def format_quantity(
     string. Canonical Kubernetes quantity string containing the SI suffix.
 
     Raises:
-    ValueError if the SI suffix is not supported.
+    TypeError if the quantity is not a Decimal, an int or a float, and if it is
+    a bool.
+    ValueError if the quantity or the quantize value is not finite, or if the SI
+    suffix is not supported.
     """
 
+    # `parse_quantity()` accepts an int, a float or a Decimal, so do the same
+    # here, one branch per type instead of coercing whatever arrives: a str or
+    # a bool would otherwise be turned into a number silently ("100" and True
+    # both produced nonsense), and "abc" raised InvalidOperation.
+    if isinstance(quantity_value, bool) or not isinstance(
+        quantity_value, (Decimal, int, float)
+    ):
+        raise TypeError(
+            "quantity_value must be a Decimal, an int or a float, not {}".format(
+                type(quantity_value).__name__
+            )
+        )
+
+    # A float has to go through its shortest decimal form: Decimal(0.3) is the
+    # binary fraction 0.299999999999999988897769753748, which formats as
+    # "299.9999999999999888977697537m" instead of "300m".
+    if isinstance(quantity_value, float):
+        if not math.isfinite(quantity_value):
+            raise ValueError(f"Invalid quantity: {quantity_value}")
+        quantity_value = Decimal(str(quantity_value)).normalize()
+    elif isinstance(quantity_value, int):
+        quantity_value = Decimal(quantity_value)
+
+    # "NaNMi" and "InfinityMi" are not quantities the API server accepts, and
+    # `parse_quantity()` itself refuses to read them back.
+    if not quantity_value.is_finite():
+        raise ValueError(f"Invalid quantity: {quantity_value}")
+
+    if quantize is not None and not quantize.is_finite():
+        raise ValueError(f"Invalid quantize: {quantize}")
+
     if not suffix:
-        return str(quantity_value)
+        return format(quantity_value, "f")
 
     if suffix.endswith("i"):
         if suffix[0] not in _BINARY_PREFIXES:
