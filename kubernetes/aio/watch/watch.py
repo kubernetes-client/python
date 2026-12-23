@@ -213,7 +213,12 @@ class Watch(object):
 
     async def next(self) -> Any:
 
-        watch_forever = 'timeout_seconds' not in self.func.keywords
+        # A timeout of 0 does not bound the watch: the server falls back to its
+        # own default watch timeout (30-60 minutes by default), just as when the
+        # argument is omitted, so reconnects stay enabled. None is the same, and
+        # a negative value expires at once, so it does not retry.
+        timeout_seconds = self.func.keywords.get('timeout_seconds')
+        watch_forever = timeout_seconds is None or timeout_seconds == 0
         retry_410 = watch_forever
 
         while 1:

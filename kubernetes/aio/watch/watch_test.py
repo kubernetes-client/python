@@ -275,6 +275,93 @@ class WatchTest(IsolatedAsyncioTestCase):
              call(_preload_content=False, watch=True, resource_version='1555')])
         fake_resp.release.assert_called_once_with()
 
+    async def test_watch_with_zero_timeout_retries(self):
+        # A timeout of 0 falls back to the server's own default watch timeout,
+        # the same as when the argument is omitted, so a closed stream is
+        # resumed rather than ending the watch.
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock()
+        fake_resp.release = Mock()
+
+        mock_event = {"type": "ADDED",
+                      "object": {"metadata": {"name": "test1555",
+                                              "resourceVersion": "1555"},
+                                 "spec": {},
+                                 "status": {}}}
+
+        fake_resp.content.readline.side_effect = [
+            json.dumps(mock_event).encode('utf8'), b""]
+
+        fake_api = Mock()
+        fake_api.get_namespaces = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        watch = kubernetes.aio.watch.Watch()
+        async with watch.stream(fake_api.get_namespaces, timeout_seconds=0) as stream:
+            async for e in stream:  # noqa
+                pass
+
+        fake_api.get_namespaces.assert_has_calls(
+            [call(_preload_content=False, watch=True, timeout_seconds=0),
+             call(_preload_content=False, watch=True, timeout_seconds=0,
+                  resource_version='1555')])
+
+    async def test_watch_with_none_timeout_retries(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock()
+        fake_resp.release = Mock()
+
+        mock_event = {"type": "ADDED",
+                      "object": {"metadata": {"name": "test1555",
+                                              "resourceVersion": "1555"},
+                                 "spec": {},
+                                 "status": {}}}
+        fake_resp.content.readline.side_effect = [
+            json.dumps(mock_event).encode('utf8'), b""]
+
+        fake_api = Mock()
+        fake_api.get_namespaces = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        watch = kubernetes.aio.watch.Watch()
+        async with watch.stream(fake_api.get_namespaces,
+                                timeout_seconds=None) as stream:
+            async for e in stream:  # noqa
+                pass
+
+        fake_api.get_namespaces.assert_has_calls(
+            [call(_preload_content=False, watch=True, timeout_seconds=None),
+             call(_preload_content=False, watch=True, timeout_seconds=None,
+                  resource_version='1555')])
+
+    async def test_watch_with_negative_timeout_does_not_retry(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock()
+        fake_resp.release = Mock()
+
+        mock_event = {"type": "ADDED",
+                      "object": {"metadata": {"name": "test1555",
+                                              "resourceVersion": "1555"},
+                                 "spec": {},
+                                 "status": {}}}
+        fake_resp.content.readline.side_effect = [
+            json.dumps(mock_event).encode('utf8'), b""]
+
+        fake_api = Mock()
+        fake_api.get_namespaces = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        watch = kubernetes.aio.watch.Watch()
+        async with watch.stream(fake_api.get_namespaces, timeout_seconds=-1) as stream:
+            async for e in stream:  # noqa
+                pass
+
+        fake_api.get_namespaces.assert_called_once_with(
+            _preload_content=False, watch=True, timeout_seconds=-1)
+
     async def test_watch_retry_410(self):
         fake_resp = Mock()
         fake_resp.content.readline = AsyncMock()

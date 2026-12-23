@@ -49,6 +49,92 @@ class WatchTests(unittest.TestCase):
         self.assertEqual('test', events[0]['object'].metadata.name)
         api.api_client.call_api.assert_called_once()
 
+    def test_watch_with_zero_timeout_retries(self):
+        # A timeout of 0 falls back to the server's own default watch timeout,
+        # the same as when the argument is omitted, so a closed stream is
+        # resumed rather than ending the watch.
+        fake_resp = Mock()
+        fake_resp.stream.return_value = [
+            '{"type": "ADDED", "object": {"metadata": {"name": "test", "resourceVersion": "10"}}}\n'
+        ]
+        api = client.CoreV1Api()
+        api.api_client.call_api = Mock(
+            return_value=SimpleNamespace(response=fake_resp, status=200)
+        )
+
+        watch = Watch()
+        events = []
+        for event in watch.stream(api.list_namespace, timeout_seconds=0):
+            events.append(event)
+            if len(events) == 3:
+                watch.stop()
+
+        self.assertEqual(3, api.api_client.call_api.call_count)
+        self.assertEqual(
+            ['test', 'test', 'test'],
+            [event['object'].metadata.name for event in events])
+
+    def test_watch_with_zero_timeout_keeps_resource_version(self):
+        # The reconnect carries the resourceVersion and the 0 timeout, so the
+        # resumed watch continues where the closed stream stopped.
+        fake_resp = Mock()
+        fake_resp.stream.return_value = [
+            '{"type": "ADDED", "object": {"metadata": {"name": "test", "resourceVersion": "10"}}}\n'
+        ]
+        api = client.CoreV1Api()
+        api.api_client.call_api = Mock(
+            return_value=SimpleNamespace(response=fake_resp, status=200)
+        )
+
+        watch = Watch()
+        events = []
+        for event in watch.stream(api.list_namespace, timeout_seconds=0):
+            events.append(event)
+            if len(events) == 2:
+                watch.stop()
+
+        calls = api.api_client.call_api.call_args_list
+        self.assertEqual(2, len(calls))
+        first_path, second_path = calls[0].args[1], calls[1].args[1]
+        self.assertIn('timeoutSeconds=0', first_path)
+        self.assertNotIn('resourceVersion', first_path)
+        self.assertIn('timeoutSeconds=0', second_path)
+        self.assertIn('resourceVersion=10', second_path)
+
+    def test_watch_with_none_timeout_retries(self):
+        fake_resp = Mock()
+        fake_resp.stream.return_value = [
+            '{"type": "ADDED", "object": {"metadata": {"name": "test", "resourceVersion": "10"}}}\n'
+        ]
+        api = client.CoreV1Api()
+        api.api_client.call_api = Mock(
+            return_value=SimpleNamespace(response=fake_resp, status=200)
+        )
+
+        watch = Watch()
+        events = []
+        for event in watch.stream(api.list_namespace, timeout_seconds=None):
+            events.append(event)
+            if len(events) == 3:
+                watch.stop()
+
+        self.assertEqual(3, api.api_client.call_api.call_count)
+
+    def test_watch_with_negative_timeout_does_not_retry(self):
+        fake_resp = Mock()
+        fake_resp.stream.return_value = [
+            '{"type": "ADDED", "object": {"metadata": {"name": "test", "resourceVersion": "10"}}}\n'
+        ]
+        api = client.CoreV1Api()
+        api.api_client.call_api = Mock(
+            return_value=SimpleNamespace(response=fake_resp, status=200)
+        )
+
+        events = list(Watch().stream(api.list_namespace, timeout_seconds=-1))
+
+        self.assertEqual(1, len(events))
+        api.api_client.call_api.assert_called_once()
+
     def test_typing_annotation_falls_back_to_documented_model(self):
         def list_pods() -> Optional[client.V1PodList]:
             """:rtype: V1PodList"""
