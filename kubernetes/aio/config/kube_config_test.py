@@ -1014,6 +1014,73 @@ class TestKubeConfigLoader(BaseTestCase):
                                client_configuration=actual)
         self.assertEqual(expected, actual)
 
+    async def test_load_kube_config_from_token_file_with_trailing_newline(self):
+        expected = FakeConfig(host=TEST_HOST,
+                              token=BEARER_TOKEN_FORMAT % TEST_DATA_BASE64)
+        temp_dir = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(temp_dir, "token_file"), "w") as fd:
+                fd.write(TEST_DATA_BASE64 + "\n")
+            config_file = os.path.join(temp_dir, "config")
+            with open(config_file, "w") as fd:
+                yaml.safe_dump({
+                    "current-context": "token-file",
+                    "contexts": [{"name": "token-file",
+                                  "context": {"cluster": "default", "user": "token-file"}}],
+                    "clusters": [{"name": "default", "cluster": {"server": TEST_HOST}}],
+                    "users": [{"name": "token-file", "user": {"tokenFile": "token_file"}}],
+                }, fd)
+            actual = FakeConfig()
+            await load_kube_config(config_file=config_file,
+                                   client_configuration=actual)
+            self.assertEqual(expected, actual)
+        finally:
+            shutil.rmtree(temp_dir)
+
+    async def test_load_kube_config_ignores_a_whitespace_only_token_file(self):
+        temp_dir = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(temp_dir, "token_file"), "w") as fd:
+                fd.write(" \n\t\n")
+            config_file = os.path.join(temp_dir, "config")
+            with open(config_file, "w") as fd:
+                yaml.safe_dump({
+                    "current-context": "token-file",
+                    "contexts": [{"name": "token-file",
+                                  "context": {"cluster": "default", "user": "token-file"}}],
+                    "clusters": [{"name": "default", "cluster": {"server": TEST_HOST}}],
+                    "users": [{"name": "token-file",
+                               "user": {"tokenFile": "token_file",
+                                        "username": "me", "password": "pass"}}],
+                }, fd)
+            expected = FakeConfig(host=TEST_HOST, token=TEST_BASIC_TOKEN)
+            actual = FakeConfig()
+            await load_kube_config(config_file=config_file,
+                                   client_configuration=actual)
+            self.assertEqual(expected, actual)
+        finally:
+            shutil.rmtree(temp_dir)
+
+    async def test_load_kube_config_from_a_numeric_inline_token(self):
+        temp_dir = tempfile.mkdtemp()
+        try:
+            config_file = os.path.join(temp_dir, "config")
+            with open(config_file, "w") as fd:
+                yaml.safe_dump({
+                    "current-context": "numeric-token",
+                    "contexts": [{"name": "numeric-token",
+                                  "context": {"cluster": "default", "user": "numeric-token"}}],
+                    "clusters": [{"name": "default", "cluster": {"server": TEST_HOST}}],
+                    "users": [{"name": "numeric-token", "user": {"token": 12345}}],
+                }, fd)
+            expected = FakeConfig(host=TEST_HOST, token="Bearer 12345")
+            actual = FakeConfig()
+            await load_kube_config(config_file=config_file,
+                                   client_configuration=actual)
+            self.assertEqual(expected, actual)
+        finally:
+            shutil.rmtree(temp_dir)
+
     async def test_load_kube_config_from_dict(self):
         expected = FakeConfig(host=TEST_HOST,
                               token=BEARER_TOKEN_FORMAT % TEST_DATA_BASE64)

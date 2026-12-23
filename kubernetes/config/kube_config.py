@@ -510,6 +510,14 @@ class KubeConfigLoader:
             file_base_path=base_path,
             base64_file_content=False,
             temp_file_path=self._temp_file_path).as_data()
+        # A token file written by `kubectl create token` or `echo ... > file`
+        # ends with a newline, which is not part of the token, and a header
+        # value containing it is rejected by urllib3. Strip before testing, so
+        # a whitespace-only file behaves like an empty one and the loader falls
+        # through to the other auth methods. An unquoted numeric `token:` in
+        # the kubeconfig arrives as an int, so stringify before stripping.
+        if token is not None:
+            token = str(token).strip()
         if token:
             self.token = "Bearer %s" % token
             return True
