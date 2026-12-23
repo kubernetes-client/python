@@ -285,7 +285,10 @@ class Watch:
 
         # Do not attempt retries if user specifies a timeout.
         # We want to ensure we are returning within that timeout.
-        disable_retries = ('timeout_seconds' in kwargs)
+        # A timeout of 0 means the server does not time the watch out, so the
+        # watch is unbounded and retries stay enabled.
+        timeout_seconds = kwargs.get('timeout_seconds')
+        disable_retries = timeout_seconds is not None and timeout_seconds > 0
         retry_after_410 = False
         deserialize = kwargs.pop('deserialize', True)
         while True:

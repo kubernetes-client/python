@@ -213,7 +213,10 @@ class Watch(object):
 
     async def next(self) -> Any:
 
-        watch_forever = 'timeout_seconds' not in self.func.keywords
+        # A timeout of 0 means the server does not time the watch out, so the
+        # watch is unbounded and reconnects stay enabled.
+        timeout_seconds = self.func.keywords.get('timeout_seconds')
+        watch_forever = timeout_seconds is None or timeout_seconds == 0
         retry_410 = watch_forever
 
         while 1:
