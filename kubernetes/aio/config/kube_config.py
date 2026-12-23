@@ -368,7 +368,10 @@ class KubeConfigLoader(object):
             file_base_path=base_path,
             base64_file_content=False).as_data()
         if token:
-            self.token = "Bearer %s" % token
+            # Token files written by tools like `kubectl create token` or
+            # `echo ... > file` end with a newline, which is not part of the
+            # token. A header value containing it is rejected by urllib3.
+            self.token = "Bearer %s" % token.strip()
             return True
 
     def _load_user_pass_token(self):

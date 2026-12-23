@@ -1347,6 +1347,29 @@ class TestKubeConfigLoader(BaseTestCase):
         finally:
             shutil.rmtree(temp_dir)
 
+    def test_load_kube_config_from_token_file_with_trailing_newline(self):
+        expected = FakeConfig(host=TEST_HOST,
+                              token=BEARER_TOKEN_FORMAT % TEST_DATA_BASE64)
+        temp_dir = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(temp_dir, "token_file"), "w") as fd:
+                fd.write(TEST_DATA_BASE64 + "\n")
+            config_file = os.path.join(temp_dir, "config")
+            with open(config_file, "w") as fd:
+                yaml.safe_dump({
+                    "current-context": "token-file",
+                    "contexts": [{"name": "token-file",
+                                  "context": {"cluster": "default", "user": "token-file"}}],
+                    "clusters": [{"name": "default", "cluster": {"server": TEST_HOST}}],
+                    "users": [{"name": "token-file", "user": {"tokenFile": "token_file"}}],
+                }, fd)
+            actual = FakeConfig()
+            load_kube_config(config_file=config_file,
+                             client_configuration=actual)
+            self.assertEqual(expected, actual)
+        finally:
+            shutil.rmtree(temp_dir)
+
     def test_load_kube_config_from_file_path(self):
         expected = FakeConfig(host=TEST_HOST,
                               token=BEARER_TOKEN_FORMAT % TEST_DATA_BASE64)
