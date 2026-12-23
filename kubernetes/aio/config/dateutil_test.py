@@ -64,6 +64,16 @@ class DateUtilTest(unittest.TestCase):
                          timedelta(hours=2, minutes=30))
         self.assertEqual(TimezoneInfo(2, -30).tzname(None), "UTC+02:30")
 
+    def test_parse_rfc3339_fraction_digits(self):
+        for fraction, us in ((".000249", 249), (".000251", 251),
+                             (".000502", 502), (",000489", 489),
+                             (".999999", 999999), (".1234569", 123456),
+                             (".0000009", 0)):
+            with self.subTest(fraction=fraction):
+                self._parse_rfc3339_test(
+                    "2017-07-25T04:44:21" + fraction + "Z",
+                    2017, 7, 25, 4, 44, 21, us)
+
     def test_format_rfc3339(self):
         self.assertEqual(
             format_rfc3339(datetime(2017, 7, 25, 4, 44, 21, 0, UTC)),

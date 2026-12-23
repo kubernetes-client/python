@@ -74,8 +74,10 @@ def parse_rfc3339(s):
     
     us = 0
     if groups[6] is not None:
-        partial_sec = float(groups[6].replace(",", "."))
-        us = int(MICROSEC_PER_SEC * partial_sec)
+        # Read the digits rather than going through a float, which loses a
+        # microsecond for fractions such as .000249. Digits past the sixth
+        # are dropped, as before.
+        us = int(groups[6][1:7].ljust(6, "0"))
     
     tz = UTC
     if groups[7] is not None and groups[7] not in ('Z', 'z', ' '):
