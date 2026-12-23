@@ -132,6 +132,17 @@ def format_quantity(
     ValueError if the SI suffix is not supported.
     """
 
+    # `parse_quantity()` accepts an int, a float or a Decimal, so do the same
+    # here instead of failing on the first arithmetic step with a bare
+    # TypeError, and reject a non-finite value the way `parse_quantity()` does:
+    # "NaNMi" and "InfinityMi" are not quantities the API server accepts, and
+    # `parse_quantity()` itself refuses to read them back.
+    if not isinstance(quantity_value, Decimal):
+        quantity_value = Decimal(quantity_value)
+
+    if not quantity_value.is_finite():
+        raise ValueError(f"Invalid quantity: {quantity_value}")
+
     if not suffix:
         return str(quantity_value)
 
