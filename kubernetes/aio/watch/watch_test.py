@@ -326,16 +326,14 @@ class WatchTest(IsolatedAsyncioTestCase):
         fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
 
         watch = kubernetes.aio.watch.Watch()
-        async with watch.stream(fake_api.get_namespaces) as stream:
+        async with watch.stream(fake_api.get_namespaces,
+                                timeout_seconds=None) as stream:
             async for e in stream:  # noqa
                 pass
 
-        # A None timeout is dropped by the generated client, so the calls look
-        # like a watch with no timeout at all; the point is that the stream was
-        # built with timeout_seconds=None and still reconnects.
         fake_api.get_namespaces.assert_has_calls(
-            [call(_preload_content=False, watch=True),
-             call(_preload_content=False, watch=True,
+            [call(_preload_content=False, watch=True, timeout_seconds=None),
+             call(_preload_content=False, watch=True, timeout_seconds=None,
                   resource_version='1555')])
 
     async def test_watch_with_negative_timeout_does_not_retry(self):
