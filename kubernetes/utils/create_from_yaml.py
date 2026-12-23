@@ -235,7 +235,10 @@ def create_from_dict(
     api_exceptions = []
     k8s_objects = []
 
-    if data["kind"].endswith("List"):
+    # A kind that ends in List is only a list when it carries items, the
+    # same check the dynamic client uses. A custom resource such as
+    # TeleportAccessList is a single object.
+    if data["kind"].endswith("List") and "items" in data:
         # Could be "List" or "Pod/Service/...List"
         # This is a list type. iterate within its items
         kind = data["kind"].removesuffix("List")

@@ -41,6 +41,17 @@ class CreateFromYamlTest(IsolatedAsyncioTestCase):
                 create.assert_awaited_once()
                 self.assertEqual(create.await_args.args[1], resource)
 
+    async def test_resource_kind_ending_in_list(self):
+        resource = {'apiVersion': 'resources.teleport.dev/v1',
+                    'kind': 'TeleportAccessList',
+                    'metadata': {'name': 'example'},
+                    'spec': {'title': 'Example'}}
+        with patch.object(
+                create_from_yaml_module, 'create_from_yaml_single_item') as create:
+            await create_from_dict(None, dict(resource))
+        create.assert_awaited_once()
+        self.assertEqual(create.await_args.args[1], resource)
+
     async def test_create_from_yaml(self):
         api_client = ApiClient()
         api_client.call_api = AsyncMock()
