@@ -50,9 +50,9 @@ class WatchTests(unittest.TestCase):
         api.api_client.call_api.assert_called_once()
 
     def test_watch_with_zero_timeout_retries(self):
-        # A timeout of 0 means the server does not time the watch out, so the
-        # watch is unbounded and a closed stream is resumed, as it is when no
-        # timeout is given at all.
+        # A timeout of 0 falls back to the server's own default watch timeout,
+        # the same as when the argument is omitted, so a closed stream is
+        # resumed rather than ending the watch.
         fake_resp = Mock()
         fake_resp.stream.return_value = [
             '{"type": "ADDED", "object": {"metadata": {"name": "test", "resourceVersion": "10"}}}\n'
@@ -101,7 +101,7 @@ class WatchTests(unittest.TestCase):
         self.assertIn('timeoutSeconds=0', second_path)
         self.assertIn('resourceVersion=10', second_path)
 
-    def test_watch_without_timeout_retries(self):
+    def test_watch_with_none_timeout_retries(self):
         fake_resp = Mock()
         fake_resp.stream.return_value = [
             '{"type": "ADDED", "object": {"metadata": {"name": "test", "resourceVersion": "10"}}}\n'
@@ -113,7 +113,7 @@ class WatchTests(unittest.TestCase):
 
         watch = Watch()
         events = []
-        for event in watch.stream(api.list_namespace):
+        for event in watch.stream(api.list_namespace, timeout_seconds=None):
             events.append(event)
             if len(events) == 3:
                 watch.stop()

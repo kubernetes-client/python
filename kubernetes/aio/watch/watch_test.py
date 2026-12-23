@@ -276,8 +276,9 @@ class WatchTest(IsolatedAsyncioTestCase):
         fake_resp.release.assert_called_once_with()
 
     async def test_watch_with_zero_timeout_retries(self):
-        # A timeout of 0 means the server does not time the watch out, so a
-        # closed stream is resumed rather than ending the watch.
+        # A timeout of 0 falls back to the server's own default watch timeout,
+        # the same as when the argument is omitted, so a closed stream is
+        # resumed rather than ending the watch.
         fake_resp = Mock()
         fake_resp.content.readline = AsyncMock()
         fake_resp.release = Mock()
@@ -306,7 +307,7 @@ class WatchTest(IsolatedAsyncioTestCase):
              call(_preload_content=False, watch=True, timeout_seconds=0,
                   resource_version='1555')])
 
-    async def test_watch_without_timeout_retries(self):
+    async def test_watch_with_none_timeout_retries(self):
         fake_resp = Mock()
         fake_resp.content.readline = AsyncMock()
         fake_resp.release = Mock()
@@ -329,6 +330,9 @@ class WatchTest(IsolatedAsyncioTestCase):
             async for e in stream:  # noqa
                 pass
 
+        # A None timeout is dropped by the generated client, so the calls look
+        # like a watch with no timeout at all; the point is that the stream was
+        # built with timeout_seconds=None and still reconnects.
         fake_api.get_namespaces.assert_has_calls(
             [call(_preload_content=False, watch=True),
              call(_preload_content=False, watch=True,
