@@ -11,13 +11,19 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from __future__ import annotations
+
 import asyncio
 import asyncio.subprocess
 import json
 import os
 import sys
+from typing import TYPE_CHECKING, Any
 
 from .config_exception import ConfigException
+
+if TYPE_CHECKING:
+    from .kube_config import ConfigNode
 
 
 class ExecProvider(object):
@@ -32,16 +38,16 @@ class ExecProvider(object):
     * caching
     """
 
-    def __init__(self, exec_config):
+    def __init__(self, exec_config: ConfigNode) -> None:
         for key in ['command', 'apiVersion']:
             if key not in exec_config:
                 raise ConfigException(
                     'exec: malformed request. missing key \'%s\'' % key)
-        self.api_version = exec_config['apiVersion']
-        self.args = [exec_config['command']]
+        self.api_version: str = exec_config['apiVersion']
+        self.args: list[str] = [exec_config['command']]
         if exec_config.safe_get('args'):
             self.args.extend(exec_config['args'])
-        self.env = os.environ.copy()
+        self.env: dict[str, str] = os.environ.copy()
         if exec_config.safe_get('env'):
             additional_vars = {}
             for item in exec_config['env']:
@@ -50,14 +56,14 @@ class ExecProvider(object):
                 additional_vars[name] = value
             self.env.update(additional_vars)
 
-    async def run(self, previous_response=None):
+    async def run(self, previous_response: dict[str, Any] | None = None) -> dict[str, Any]:
         # Validate the run can be executed on Windows
         if type(asyncio.get_event_loop()).__name__ == '_WindowsSelectorEventLoop':
             raise ConfigException(
                 'exec: _WindowsSelectorEventLoop does NOT support subprocesses, see README.md'
             )
 
-        kubernetes_exec_info = {
+        kubernetes_exec_info: dict[str, Any] = {
             'apiVersion': self.api_version,
             'kind': 'ExecCredential',
             'spec': {
@@ -74,7 +80,8 @@ class ExecProvider(object):
                                                   stdout=asyncio.subprocess.PIPE,
                                                   stderr=asyncio.subprocess.PIPE)
         proc = await cmd_exec
-
+        assert proc.stdout is not None
+        assert proc.stderr is not None
         stdout = await proc.stdout.read()
         stderr = await proc.stderr.read()
         exit_code = await proc.wait()
