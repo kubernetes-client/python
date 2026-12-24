@@ -122,6 +122,6 @@ def load_incluster_config(
     running on kubernetes. It will raise an exception if called from a process
     not running in a kubernetes environment."""
     InClusterConfigLoader(
-        token_filename=SERVICE_token_filename: str,
-        cert_filename=SERVICE_cert_filename: str,
+        token_filename=SERVICE_TOKEN_FILENAME,
+        cert_filename=SERVICE_CERT_FILENAME,
         try_refresh_token=try_refresh_token).load_and_set(client_configuration)
