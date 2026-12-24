@@ -19,7 +19,7 @@ import http.client as httplib
 import logging
 from logging import FileHandler
 import sys
-from typing import Any, ClassVar, Dict, List, Literal, Optional, TypedDict, Union
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, TypedDict, Union
 from typing_extensions import NotRequired, Self
 
 
@@ -245,6 +245,7 @@ conf = client.Configuration(
         date_format: str="%Y-%m-%d",
         *,
         debug: Optional[bool] = None,
+        request_timeout: Optional[Union[float, Tuple[float, float]]] = None,
     ) -> None:
         """Constructor
         """
@@ -361,6 +362,14 @@ conf = client.Configuration(
            When enabled, GET and HEAD requests retry Retry-After responses.
            The retry ceiling is read from ``retries`` when set; otherwise it
            follows the client-go default of at most 10 retries.
+        """
+        self.request_timeout = request_timeout
+        """Default timeout setting for API requests.
+
+           Accepts a single number (total request timeout in seconds) or a
+           ``(connect, read)`` tuple, matching ``_request_timeout``. An
+           explicit ``_request_timeout`` passed to an API call overrides
+           this value.
         """
         self.client_go_retry_backoff = None
         """Backoff for Kubernetes client-go-compatible retries.
