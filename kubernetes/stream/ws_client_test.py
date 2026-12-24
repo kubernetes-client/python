@@ -18,7 +18,7 @@ from unittest.mock import MagicMock, patch
 import certifi
 
 from . import ws_client as ws_client_module
-from .ws_client import get_websocket_url, WSClient, V5_CHANNEL_PROTOCOL, V4_CHANNEL_PROTOCOL, CLOSE_CHANNEL, STDIN_CHANNEL, STDOUT_CHANNEL
+from .ws_client import get_websocket_url, WSClient, V5_CHANNEL_PROTOCOL, V4_CHANNEL_PROTOCOL, CLOSE_CHANNEL, STDIN_CHANNEL, STDOUT_CHANNEL, STDERR_CHANNEL
 from .ws_client import websocket_proxycare
 from kubernetes.client.configuration import Configuration
 from kubernetes.client.rest import ApiValueError
@@ -832,6 +832,65 @@ class WSClientUpdateTest(unittest.TestCase):
         finally:
             server_sock.close()
             client_sock.close()
+
+    def _update_with_frames(self, subprotocol, frames):
+        """Return a text mode client that has received the given frames."""
+        mock_ws = MagicMock()
+        mock_ws.subprotocol = subprotocol
+        with patch.object(ws_client_module, 'create_websocket') as mock_create:
+            mock_create.return_value = mock_ws
+            client = WSClient(self.config_mock, "wss://test", headers=None,
+                              capture_all=True)
+
+        server_sock, client_sock = socket.socketpair()
+        try:
+            ws = websocket.WebSocket()
+            ws.sock = client_sock
+            ws.connected = True
+            client.sock = ws
+            for opcode, data in frames:
+                server_sock.sendall(
+                    websocket.ABNF(1, 0, 0, 0, opcode, 0, data).format())
+            client.update(timeout=5)
+        finally:
+            server_sock.close()
+            client_sock.close()
+        return client
+
+    def test_update_decodes_character_split_across_frames(self):
+        """Verify a multi-byte character cut by a frame boundary is decoded,
+        also when a frame of another channel arrives in between."""
+        out, err = 'é€'.encode(), '日'.encode()
+        client = self._update_with_frames(V4_CHANNEL_PROTOCOL, [
+            (websocket.ABNF.OPCODE_BINARY, bytes([STDOUT_CHANNEL]) + out[:3]),
+            (websocket.ABNF.OPCODE_BINARY, bytes([STDERR_CHANNEL]) + err[:1]),
+            (websocket.ABNF.OPCODE_BINARY, bytes([STDOUT_CHANNEL]) + out[3:]),
+            (websocket.ABNF.OPCODE_BINARY, bytes([STDERR_CHANNEL]) + err[1:]),
+        ])
+
+        self.assertEqual(client._channels, {STDOUT_CHANNEL: 'é€', STDERR_CHANNEL: '日'})
+        self.assertEqual(client.read_all(), 'é€日')
+
+    def test_update_replaces_character_cut_off_by_close(self):
+        """Verify output that ends in the middle of a character keeps a
+        replacement character. A connection close ends every channel, a v5
+        close only the channel it names."""
+        frames = [
+            (websocket.ABNF.OPCODE_BINARY, bytes([STDOUT_CHANNEL]) + b'ok\xe2\x82'),
+            (websocket.ABNF.OPCODE_BINARY, bytes([STDERR_CHANNEL]) + b'\xe6'),
+        ]
+        for subprotocol, close, expected in (
+                (V4_CHANNEL_PROTOCOL,
+                 (websocket.ABNF.OPCODE_CLOSE, b'\x03\xe8'),
+                 {STDOUT_CHANNEL: 'ok\ufffd', STDERR_CHANNEL: '\ufffd'}),
+                (V5_CHANNEL_PROTOCOL,
+                 (websocket.ABNF.OPCODE_BINARY, bytes([CLOSE_CHANNEL, STDOUT_CHANNEL])),
+                 {STDOUT_CHANNEL: 'ok\ufffd'})):
+            with self.subTest(subprotocol=subprotocol):
+                client = self._update_with_frames(subprotocol, frames + [close])
+
+                self.assertEqual(client._channels, expected)
+                self.assertEqual(client.read_all(), ''.join(expected.values()))
 
 
 @pytest.fixture(scope="module")

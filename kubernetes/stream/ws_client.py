@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 from base64 import urlsafe_b64decode
+import codecs
 from collections.abc import Mapping, Sequence
 from io import BytesIO, StringIO
 import select
@@ -71,6 +72,7 @@ class WSClient:
         self._connected: bool = False
         self._channels: dict[int, Any] = {}
         self._closed_channels: set[int] = set()
+        self._decoders: dict[int, codecs.IncrementalDecoder] = {}
         self.subprotocol: str | None = None
         self.binary: bool = binary
         self.newline: str | bytes = '\n' if not self.binary else b'\n'
@@ -247,6 +249,33 @@ class WSClient:
             r, _, _ = select.select((sock, ), (), (), 0)
         return bool(r)
 
+    def _decode(self, channel: int, data: bytes) -> str:
+        """Decode text received on a channel. A character whose bytes are
+        split across two frames is kept until the rest of it arrives."""
+        if channel not in self._decoders:
+            self._decoders[channel] = codecs.getincrementaldecoder("utf-8")("replace")
+        return self._decoders[channel].decode(data)
+
+    def _flush_decoder(self, channel: int) -> None:
+        """Buffer what is left of an incomplete character once no more data
+        can arrive on a channel."""
+        decoder = self._decoders.pop(channel, None)
+        if decoder is not None:
+            self._buffer(channel, decoder.decode(b"", final=True))
+
+    def _buffer(self, channel: int, payload: str | bytes) -> None:
+        """Add received data to the buffers of a channel."""
+        if not payload:
+            return
+        if channel in [STDOUT_CHANNEL, STDERR_CHANNEL]:
+            # keeping all messages in the order they received
+            # for non-blocking call.
+            self._all.write(payload)  # type: ignore[arg-type]
+        if channel not in self._channels:
+            self._channels[channel] = payload
+        else:
+            self._channels[channel] += payload
+
     def update(self, timeout: float | None = 0) -> None:
         """Update channel buffers with all complete frames of input that
         are available, waiting at most `timeout` seconds for the first
@@ -302,6 +331,8 @@ class WSClient:
                 self._connected = False
                 if hasattr(self, '_ping_stop_event') and self._ping_stop_event:
                     self._ping_stop_event.set()
+                for channel in list(self._decoders):
+                    self._flush_decoder(channel)
                 return
             elif op_code == ABNF.OPCODE_BINARY or op_code == ABNF.OPCODE_TEXT:
                 raw_data = frame.data
@@ -316,22 +347,15 @@ class WSClient:
                             # data[1] is already int in Py3 bytes
                             close_chan = raw_data[1]
                             self._closed_channels.add(close_chan)
+                            self._flush_decoder(close_chan)
                         return
 
                     payload: bytes | str = raw_data[1:]
                     # Decode data if expected text
                     if not self.binary and isinstance(payload, bytes):
-                        payload = payload.decode("utf-8", "replace")
+                        payload = self._decode(channel, payload)
 
-                    if payload:
-                        if channel in [STDOUT_CHANNEL, STDERR_CHANNEL]:
-                            # keeping all messages in the order they received
-                            # for non-blocking call.
-                            self._all.write(payload)  # type: ignore[arg-type]
-                        if channel not in self._channels:
-                            self._channels[channel] = payload
-                        else:
-                            self._channels[channel] += payload
+                    self._buffer(channel, payload)
 
             # Output larger than the websocket frame size (e.g. long exec
             # stdout) arrives as a sequence of frames. Consume every frame
