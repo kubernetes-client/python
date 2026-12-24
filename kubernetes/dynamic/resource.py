@@ -372,6 +372,8 @@ class ResourceField:
         return pformat(self.__dict__)
 
     def __eq__(self, other):
+        if not isinstance(other, ResourceField):
+            return NotImplemented
         return self.__dict__ == other.__dict__
 
     def __getitem__(self, name):
