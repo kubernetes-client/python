@@ -760,6 +760,42 @@ class TestKubeConfigLoader(BaseTestCase):
         self.assertEqual('Bearer abc123', loader.token)
 
     @patch('kubernetes.aio.config.kube_config.OpenIDRequestor.refresh_token')
+    async def test_oidc_refresh_keeps_refresh_token_when_not_rotated(
+            self, mock_refresh_token):
+        # An IdP that does not rotate refresh tokens leaves refresh_token
+        # out of the response.
+        mock_refresh_token.return_value = {'id_token': 'abc123'}
+
+        loader = KubeConfigLoader(
+            config_dict=copy.deepcopy(self.TEST_KUBE_CONFIG),
+            active_context='expired_oidc',
+        )
+        provider = loader._user['auth-provider']
+        old_refresh_token = provider['config']['refresh-token']
+
+        await loader._load_authentication()
+        self.assertEqual('Bearer abc123', loader.token)
+        self.assertEqual(old_refresh_token,
+                         provider['config']['refresh-token'])
+
+    @patch('kubernetes.aio.config.kube_config.OpenIDRequestor.refresh_token')
+    async def test_oidc_refresh_stores_rotated_refresh_token(
+            self, mock_refresh_token):
+        mock_refresh_token.return_value = {
+            'id_token': 'abc123',
+            'refresh_token': 'newtoken123'
+        }
+
+        loader = KubeConfigLoader(
+            config_dict=copy.deepcopy(self.TEST_KUBE_CONFIG),
+            active_context='expired_oidc',
+        )
+        provider = loader._user['auth-provider']
+
+        await loader._load_authentication()
+        self.assertEqual('newtoken123', provider['config']['refresh-token'])
+
+    @patch('kubernetes.aio.config.kube_config.OpenIDRequestor.refresh_token')
     async def test_oidc_with_refresh_no_idp_cert_data(self, mock_refresh_token):
         mock_refresh_token.return_value = {
             'id_token': 'abc123',
