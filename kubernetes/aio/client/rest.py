@@ -146,7 +146,7 @@ class RESTClientObject:
         if limit_per_host is not None:
             kwargs["limit_per_host"] = limit_per_host
         socket_options = getattr(self.configuration, "socket_options", None)
-        if socket_options is None and getattr(self.configuration, "keep_alive", False):
+        if socket_options is None and self.configuration.keep_alive:
             socket_options = tcp_keepalive_socket_options()
         if socket_options is not None:
             # aiohttp has no socket_options argument, so the options are applied

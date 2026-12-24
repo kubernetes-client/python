@@ -1,0 +1,31 @@
+diff --git a/kubernetes/aio/client/configuration.py b/kubernetes/aio/client/configuration.py
+--- a/kubernetes/aio/client/configuration.py
++++ b/kubernetes/aio/client/configuration.py
+@@ -388,6 +388,15 @@ conf = client.Configuration(
+         self.socket_options = socket_options
+         """Options to pass down to the underlying urllib3 socket
+         """
++        self.keep_alive = False
++        """Enable TCP keepalive on the underlying aiohttp sockets
++
++           Long lived requests such as watches are otherwise dropped
++           silently by an idle proxy or load balancer. When enabled, the
++           client asks the kernel for the same keepalive timings client-go
++           uses. Ignored if ``socket_options`` is set, which takes
++           precedence.
++        """
+ 
+         self.datetime_format = datetime_format
+         """datetime format
+diff --git a/kubernetes/aio/client/rest.py b/kubernetes/aio/client/rest.py
+--- a/kubernetes/aio/client/rest.py
++++ b/kubernetes/aio/client/rest.py
+@@ -146,7 +146,7 @@ class RESTClientObject:
+         if limit_per_host is not None:
+             kwargs["limit_per_host"] = limit_per_host
+         socket_options = getattr(self.configuration, "socket_options", None)
+-        if socket_options is None and getattr(self.configuration, "keep_alive", False):
++        if socket_options is None and self.configuration.keep_alive:
+             socket_options = tcp_keepalive_socket_options()
+         if socket_options is not None:
+             # aiohttp has no socket_options argument, so the options are applied
