@@ -13,24 +13,27 @@
 # limitations under the License.
 
 import json
+from collections.abc import Callable, Iterator
+from typing import Any, Protocol, TypeVar, cast
 
 from kubernetes import watch
-from kubernetes.client.rest import ApiException
+from kubernetes.client.api_client import ApiClient
+from kubernetes.client.exceptions import ApiException
 
-from .discovery import EagerDiscoverer, LazyDiscoverer
+from .discovery import Discoverer, EagerDiscoverer, LazyDiscoverer
 from .exceptions import api_exception, KubernetesValidateMissing
 from .resource import Resource, ResourceList, Subresource, ResourceInstance, ResourceField
 
 try:
-    import kubernetes_validate
+    import kubernetes_validate  # type: ignore[import-not-found]
     HAS_KUBERNETES_VALIDATE = True
 except ImportError:
     HAS_KUBERNETES_VALIDATE = False
 
 try:
-    from kubernetes_validate.utils import VersionNotSupportedError
+    from kubernetes_validate.utils import VersionNotSupportedError  # type: ignore[import-not-found]
 except ImportError:
-    class VersionNotSupportedError(NotImplementedError):
+    class VersionNotSupportedError(NotImplementedError):  # type: ignore[no-redef]
         pass
 
 __all__ = [
@@ -45,11 +48,21 @@ __all__ = [
 ]
 
 
-def meta_request(func):
+F = TypeVar('F', bound=Callable[..., Any])
+
+
+class _SupportsToDict(Protocol):
+    def to_dict(self) -> dict[str, Any]:
+        ...
+
+
+def meta_request(func: F) -> F:
     """ Handles parsing response structure and translating API Exceptions """
-    def inner(self, *args, **kwargs):
+    def inner(self: Any, *args: Any, **kwargs: Any) -> Any:
         serialize_response = kwargs.pop('serialize', True)
-        serializer = kwargs.pop('serializer', ResourceInstance)
+        serializer = cast(
+            Callable[..., Any], kwargs.pop('serializer', ResourceInstance)
+        )
         try:
             resp = func(self, *args, **kwargs)
         except ApiException as e:
@@ -61,7 +74,7 @@ def meta_request(func):
                 return resp.data.decode('utf8')
         return resp
 
-    return inner
+    return cast(F, inner)
 
 
 class DynamicClient:
@@ -69,7 +82,8 @@ class DynamicClient:
         the kubernetes API
     """
 
-    def __init__(self, client, cache_file=None, discoverer=None):
+    def __init__(self, client: ApiClient, cache_file: str | None = None,
+                 discoverer: type[Discoverer] | None = None):
         # Setting default here to delay evaluation of LazyDiscoverer class
         # until constructor is called
         discoverer = discoverer or LazyDiscoverer
@@ -79,49 +93,66 @@ class DynamicClient:
         self.__discoverer = discoverer(self, cache_file)
 
     @property
-    def resources(self):
+    def resources(self) -> Discoverer:
         return self.__discoverer
 
     @property
-    def version(self):
+    def version(self) -> dict[str, Any]:
         return self.__discoverer.version
 
-    def ensure_namespace(self, resource, namespace, body):
+    def ensure_namespace(self, resource: Resource, namespace: str | None,
+                         body: dict[str, Any]) -> str:
         namespace = namespace or body.get('metadata', {}).get('namespace')
         if not namespace:
             raise ValueError("Namespace is required for {}.{}".format(resource.group_version, resource.kind))
         return namespace
 
-    def serialize_body(self, body):
+    def serialize_body(
+        self,
+        body: dict[str, Any] | list[dict[str, Any]] | ResourceInstance | ResourceField | _SupportsToDict | None,
+    ) -> Any:
         """Serialize body to raw dict so apiserver can handle it
 
         :param body: kubernetes resource body, current support: Union[Dict, ResourceInstance]
         """
         # This should match any `ResourceInstance` instances
         if callable(getattr(body, 'to_dict', None)):
-            return body.to_dict()
+            return cast(_SupportsToDict, body).to_dict()
         return body or {}
 
-    def get(self, resource, name=None, namespace=None, **kwargs):
+    def get(self, resource: Resource, name: str | None = None,
+            namespace: str | None = None, **kwargs: Any) -> Any:
         path = resource.path(name=name, namespace=namespace)
         return self.request('get', path, **kwargs)
 
-    def create(self, resource, body=None, namespace=None, **kwargs):
+    def create(self, resource: Resource,
+               body: dict[str, Any] | ResourceInstance | ResourceField | _SupportsToDict | None = None,
+               namespace: str | None = None, **kwargs: Any) -> Any:
         body = self.serialize_body(body)
         if resource.namespaced:
             namespace = self.ensure_namespace(resource, namespace, body)
         path = resource.path(namespace=namespace)
         return self.request('post', path, body=body, **kwargs)
 
-    def delete(self, resource, name=None, namespace=None, body=None, label_selector=None, field_selector=None, **kwargs):
+    def delete(self, resource: Resource, name: str | None = None,
+               namespace: str | None = None, body: Any = None,
+               label_selector: str | None = None,
+               field_selector: str | None = None,
+               **kwargs: Any) -> Any:
         if not (name or label_selector or field_selector):
             raise ValueError("At least one of name|label_selector|field_selector is required")
         if resource.namespaced and not (label_selector or field_selector or namespace):
             raise ValueError("At least one of namespace|label_selector|field_selector is required")
         path = resource.path(name=name, namespace=namespace)
-        return self.request('delete', path, body=body, label_selector=label_selector, field_selector=field_selector, **kwargs)
+        return self.request(
+            'delete', path, body=body, label_selector=label_selector,
+            field_selector=field_selector, **kwargs,
+        )
 
-    def replace(self, resource, body=None, name=None, namespace=None, **kwargs):
+    def replace(self, resource: Resource,
+                body: dict[str, Any] | ResourceInstance | ResourceField | _SupportsToDict | None = None,
+                name: str | None = None, namespace: str | None = None,
+                **kwargs: Any) -> Any:
         body = self.serialize_body(body)
         name = name or body.get('metadata', {}).get('name')
         if not name:
@@ -131,7 +162,11 @@ class DynamicClient:
         path = resource.path(name=name, namespace=namespace)
         return self.request('put', path, body=body, **kwargs)
 
-    def patch(self, resource, body=None, name=None, namespace=None, **kwargs):
+    def patch(self, resource: Resource,
+              body: (dict[str, Any] | list[dict[str, Any]] | ResourceInstance |
+                     ResourceField | _SupportsToDict | None) = None,
+              name: str | None = None, namespace: str | None = None,
+              **kwargs: Any) -> Any:
         body = self.serialize_body(body)
         name = name or body.get('metadata', {}).get('name')
         if not name:
@@ -142,9 +177,16 @@ class DynamicClient:
         content_type = kwargs.pop('content_type', 'application/strategic-merge-patch+json')
         path = resource.path(name=name, namespace=namespace)
 
-        return self.request('patch', path, body=body, content_type=content_type, **kwargs)
+        return self.request(
+            'patch', path, body=body, content_type=content_type, **kwargs,
+        )
 
-    def server_side_apply(self, resource, body=None, name=None, namespace=None, force_conflicts=None, **kwargs):
+    def server_side_apply(self, resource: Resource,
+                          body: dict[str, Any] | ResourceInstance | ResourceField | _SupportsToDict | None = None,
+                          name: str | None = None,
+                          namespace: str | None = None,
+                          force_conflicts: bool | None = None,
+                          **kwargs: Any) -> Any:
         body = self.serialize_body(body)
         name = name or body.get('metadata', {}).get('name')
         if not name:
@@ -156,14 +198,20 @@ class DynamicClient:
         kwargs.update({'content_type': 'application/apply-patch+yaml'})
         path = resource.path(name=name, namespace=namespace)
 
-        return self.request('patch', path, body=body, force_conflicts=force_conflicts, **kwargs)
+        return self.request(
+            'patch', path, body=body, force_conflicts=force_conflicts, **kwargs,
+        )
 
     def watch(
-        self, resource, namespace=None, name=None, label_selector=None,
-        field_selector=None, resource_version=None, timeout=None, watcher=None,
-        allow_watch_bookmarks=None, send_initial_events=None,
-        resource_version_match=None, _request_timeout=None
-    ):
+        self, resource: Resource, namespace: str | None = None,
+        name: str | None = None, label_selector: str | None = None,
+        field_selector: str | None = None, resource_version: str | int | None = None,
+        timeout: int | None = None, watcher: watch.Watch | None = None,
+        allow_watch_bookmarks: bool | None = None,
+        send_initial_events: bool | None = None,
+        resource_version_match: str | None = None,
+        _request_timeout: float | tuple[float | None, float | None] | None = None,
+    ) -> Iterator[dict[str, Any]]:
         """
         Stream events for a resource from the Kubernetes API
 
@@ -207,7 +255,7 @@ class DynamicClient:
         if name:
             field_selector = f"metadata.name={name}"
 
-        request_timeout_kwargs = {}
+        request_timeout_kwargs: dict[str, Any] = {}
         if _request_timeout is not None:
             request_timeout_kwargs['_request_timeout'] = _request_timeout
 
@@ -228,7 +276,8 @@ class DynamicClient:
             yield event
 
     @meta_request
-    def request(self, method, path, body=None, **params):
+    def request(self, method: str, path: str, body: Any = None,
+                **params: Any) -> Any:
         if not path.startswith('/'):
             path = '/' + path
 
@@ -272,8 +321,8 @@ class DynamicClient:
             query_params.append(('sendInitialEvents', params['send_initial_events']))
 
         header_params = params.get('header_params', {})
-        form_params = []
-        local_var_files = {}
+        form_params: list[Any] = []
+        local_var_files: dict[str, Any] = {}
 
         # Checking Accept header.
         new_header_params = {key.lower(): value for key, value in header_params.items()}
@@ -316,11 +365,12 @@ class DynamicClient:
             _request_timeout=params.get('_request_timeout'),
         )
         if not 200 <= api_response.status <= 299:
-            api_response.read()
+            api_response.read()  # type: ignore[no-untyped-call]
             self.client.response_deserialize(api_response, {})
         return api_response.response
 
-    def validate(self, definition, version=None, strict=False):
+    def validate(self, definition: dict[str, Any], version: str | None = None,
+                 strict: bool = False) -> tuple[list[str], list[str]]:
         """validate checks a kubernetes resource definition
 
         Args:
@@ -334,8 +384,8 @@ class DynamicClient:
         if not HAS_KUBERNETES_VALIDATE:
             raise KubernetesValidateMissing()
 
-        errors = list()
-        warnings = list()
+        errors: list[str] = []
+        warnings: list[str] = []
         try:
             if version is None:
                 try:

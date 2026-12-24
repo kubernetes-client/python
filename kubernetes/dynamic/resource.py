@@ -13,26 +13,37 @@
 # limitations under the License.
 
 import copy
-import yaml
+from collections.abc import Iterator
 from functools import partial
-
 from pprint import pformat
+from typing import TYPE_CHECKING, Any, cast
+
+import yaml
+
+if TYPE_CHECKING:
+    from .client import DynamicClient
 
 
 class Resource:
     """ Represents an API resource type, containing the information required to build urls for requests """
 
-    def __init__(self, prefix=None, group=None, api_version=None, kind=None,
-                 namespaced=False, verbs=None, name=None, preferred=False, client=None,
-                 singularName=None, shortNames=None, categories=None, subresources=None, **kwargs):
+    def __init__(self, prefix: str | None = None, group: str | None = None,
+                 api_version: str | None = None, kind: str | None = None,
+                 namespaced: bool = False, verbs: list[str] | None = None,
+                 name: str | None = None, preferred: bool = False,
+                 client: Any = None, singularName: str | None = None,
+                 shortNames: list[str] | None = None,
+                 categories: list[str] | None = None,
+                 subresources: dict[str, dict[str, Any]] | None = None,
+                 **kwargs: Any):
 
         if None in (api_version, kind, prefix):
             raise ValueError("At least prefix, kind, and api_version must be provided")
 
-        self.prefix = prefix
+        self.prefix = cast(str, prefix)
         self.group = group
-        self.api_version = api_version
-        self.kind = kind
+        self.api_version = cast(str, api_version)
+        self.kind = cast(str, kind)
         self.namespaced = namespaced
         self.verbs = verbs
         self.name = name
@@ -47,8 +58,8 @@ class Resource:
 
         self.extra_args = kwargs
 
-    def to_dict(self):
-        d = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             '_type': 'Resource',
             'prefix': self.prefix,
             'group': self.group,
@@ -67,18 +78,18 @@ class Resource:
         return d
 
     @property
-    def group_version(self):
+    def group_version(self) -> str:
         if self.group:
             return '{}/{}'.format(self.group, self.api_version)
         return self.api_version
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return '<{}({}/{})>'.format(self.__class__.__name__, self.group_version, self.name)
 
     @property
-    def urls(self):
+    def urls(self) -> dict[str, str]:
         full_prefix = '{}/{}'.format(self.prefix, self.group_version)
-        resource_name = self.name.lower()
+        resource_name = cast(str, self.name).lower()
         return {
             'base': '/{}/{}'.format(full_prefix, resource_name),
             'namespaced_base': '/{}/namespaces/{{namespace}}/{}'.format(full_prefix, resource_name),
@@ -86,9 +97,10 @@ class Resource:
             'namespaced_full': '/{}/namespaces/{{namespace}}/{}/{{name}}'.format(full_prefix, resource_name)
         }
 
-    def path(self, name=None, namespace=None):
-        url_type = []
-        path_params = {}
+    def path(self, name: str | None = None,
+             namespace: str | None = None) -> str:
+        url_type: list[str] = []
+        path_params: dict[str, str] = {}
         if self.namespaced and namespace:
             url_type.append('namespaced')
             path_params['namespace'] = namespace
@@ -99,7 +111,7 @@ class Resource:
             url_type.append('base')
         return self.urls['_'.join(url_type)].format(**path_params)
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         if name in self.subresources:
             return self.subresources[name]
         return partial(getattr(self.client, name), self)
@@ -108,27 +120,33 @@ class Resource:
 class ResourceList(Resource):
     """ Represents a list of API objects """
 
-    def __init__(self, client, group='', api_version='v1', base_kind='', kind=None, base_resource_lookup=None):
+    def __init__(self, client: Any, group: str = '', api_version: str = 'v1',
+                 base_kind: str = '', kind: str | None = None,
+                 base_resource_lookup: dict[str, Any] | None = None):
         self.client = client
         self.group = group
         self.api_version = api_version
         self.kind = kind or '{}List'.format(base_kind)
         self.base_kind = base_kind
         self.base_resource_lookup = base_resource_lookup
-        self.__base_resource = None
+        self.__base_resource: Resource | None = None
 
-    def base_resource(self):
+    def base_resource(self) -> Resource | None:
         if self.__base_resource:
             return self.__base_resource
         elif self.base_resource_lookup:
-            self.__base_resource = self.client.resources.get(**self.base_resource_lookup)
+            self.__base_resource = cast(
+                Resource, self.client.resources.get(**self.base_resource_lookup)
+            )
             return self.__base_resource
         elif self.base_kind:
-            self.__base_resource = self.client.resources.get(group=self.group, api_version=self.api_version, kind=self.base_kind)
+            self.__base_resource = cast(Resource, self.client.resources.get(
+                group=self.group, api_version=self.api_version, kind=self.base_kind
+            ))
             return self.__base_resource
         return None
 
-    def _items_to_resources(self, body):
+    def _items_to_resources(self, body: dict[str, Any] | None) -> dict[str, Any]:
         """ Takes a List body and return a dictionary with the following structure:
             {
                 'api_version': str,
@@ -158,7 +176,7 @@ class ResourceList(Resource):
             'items': [self._item_to_resource(item) for item in items]
         }
 
-    def _item_to_resource(self, item):
+    def _item_to_resource(self, item: dict[str, Any]) -> dict[str, Any]:
         metadata = item.get('metadata', {})
         resource = self.base_resource()
         if not resource:
@@ -172,7 +190,8 @@ class ResourceList(Resource):
             'namespace': metadata.get('namespace')
         }
 
-    def get(self, body, name=None, namespace=None, **kwargs):
+    def get(self, body: dict[str, Any], name: str | None = None,
+            namespace: str | None = None, **kwargs: Any) -> "ResourceInstance":
         if name:
             raise ValueError('Operations on ResourceList objects do not support the `name` argument')
         resource_list = self._items_to_resources(body)
@@ -184,7 +203,8 @@ class ResourceList(Resource):
         ]
         return ResourceInstance(self, response)
 
-    def delete(self, body, name=None, namespace=None, **kwargs):
+    def delete(self, body: dict[str, Any], name: str | None = None,
+               namespace: str | None = None, **kwargs: Any) -> "ResourceInstance":
         if name:
             raise ValueError('Operations on ResourceList objects do not support the `name` argument')
         resource_list = self._items_to_resources(body)
@@ -196,7 +216,8 @@ class ResourceList(Resource):
         ]
         return ResourceInstance(self, response)
 
-    def verb_mapper(self, verb, body, **kwargs):
+    def verb_mapper(self, verb: str, body: dict[str, Any],
+                    **kwargs: Any) -> "ResourceInstance":
         resource_list = self._items_to_resources(body)
         response = copy.deepcopy(body)
         response['items'] = [
@@ -205,16 +226,16 @@ class ResourceList(Resource):
         ]
         return ResourceInstance(self, response)
 
-    def create(self, *args, **kwargs):
+    def create(self, *args: Any, **kwargs: Any) -> "ResourceInstance":
         return self.verb_mapper('create', *args, **kwargs)
 
-    def replace(self, *args, **kwargs):
+    def replace(self, *args: Any, **kwargs: Any) -> "ResourceInstance":
         return self.verb_mapper('replace', *args, **kwargs)
 
-    def patch(self, *args, **kwargs):
+    def patch(self, *args: Any, **kwargs: Any) -> "ResourceInstance":
         return self.verb_mapper('patch', *args, **kwargs)
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, Any]:
         return {
             '_type': 'ResourceList',
             'group': self.group,
@@ -223,7 +244,7 @@ class ResourceList(Resource):
             'base_kind': self.base_kind
         }
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         if self.base_resource():
             return getattr(self.base_resource(), name)
         return None
@@ -234,7 +255,7 @@ class Subresource(Resource):
         like scale, as well as status objects for an instantiated resource
     """
 
-    def __init__(self, parent, **kwargs):
+    def __init__(self, parent: Resource, **kwargs: Any):
         self.parent = parent
         self.prefix = parent.prefix
         self.group = parent.group
@@ -247,7 +268,8 @@ class Subresource(Resource):
         self.extra_args = kwargs
 
     #TODO(fabianvf): Determine proper way to handle differences between resources + subresources
-    def create(self, body=None, name=None, namespace=None, **kwargs):
+    def create(self, body: Any = None, name: str | None = None,
+               namespace: str | None = None, **kwargs: Any) -> Any:
         name = name or body.get('metadata', {}).get('name')
         body = self.parent.client.serialize_body(body)
         if self.parent.namespaced:
@@ -256,18 +278,18 @@ class Subresource(Resource):
         return self.parent.client.request('post', path, body=body, **kwargs)
 
     @property
-    def urls(self):
+    def urls(self) -> dict[str, str]:
         full_prefix = '{}/{}'.format(self.prefix, self.group_version)
         return {
             'full': '/{}/{}/{{name}}/{}'.format(full_prefix, self.parent.name, self.subresource),
             'namespaced_full': '/{}/namespaces/{{namespace}}/{}/{{name}}/{}'.format(full_prefix, self.parent.name, self.subresource)
         }
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         return partial(getattr(self.parent.client, name), self)
 
-    def to_dict(self):
-        d = {
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {
             'kind': self.kind,
             'name': self.name,
             'subresource': self.subresource,
@@ -284,7 +306,8 @@ class ResourceInstance:
         be accessed with '.' notation.
     """
 
-    def __init__(self, client, instance):
+    def __init__(self, client: "DynamicClient | Resource | ResourceList",
+                 instance: dict[str, Any]):
         self.client = client
         # If we have a list of resources, then set the apiVersion and kind of
         # each resource in 'items'
@@ -302,7 +325,7 @@ class ResourceInstance:
         self.attributes = self.__deserialize(instance)
         self.__initialised = True
 
-    def __deserialize(self, field):
+    def __deserialize(self, field: Any) -> Any:
         if isinstance(field, dict):
             return ResourceField(params={
                 k: self.__deserialize(v) for k, v in field.items()
@@ -312,7 +335,7 @@ class ResourceInstance:
         else:
             return field
 
-    def __serialize(self, field):
+    def __serialize(self, field: Any) -> Any:
         if isinstance(field, ResourceField):
             return {
                 k: self.__serialize(v) for k, v in field.__dict__.items()
@@ -324,24 +347,24 @@ class ResourceInstance:
         else:
             return field
 
-    def to_dict(self):
-        return self.__serialize(self.attributes)
+    def to_dict(self) -> dict[str, Any]:
+        return cast(dict[str, Any], self.__serialize(self.attributes))
 
-    def to_str(self):
+    def to_str(self) -> str:
         return repr(self)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "ResourceInstance[{}]:\n  {}".format(
             self.attributes.kind,
             '  '.join(yaml.safe_dump(self.to_dict()).splitlines(True))
         )
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         if not '_ResourceInstance__initialised' in self.__dict__:
-            return super().__getattr__(name)
+            return super().__getattr__(name)  # type: ignore[misc]
         return getattr(self.attributes, name)
 
-    def __setattr__(self, name, value):
+    def __setattr__(self, name: str, value: Any) -> None:
         if not '_ResourceInstance__initialised' in self.__dict__:
             return super().__setattr__(name, value)
         elif name in self.__dict__:
@@ -349,13 +372,13 @@ class ResourceInstance:
         else:
             self.attributes[name] = value
 
-    def __getitem__(self, name):
+    def __getitem__(self, name: str) -> Any:
         return self.attributes[name]
 
-    def __setitem__(self, name, value):
+    def __setitem__(self, name: str, value: Any) -> None:
         self.attributes[name] = value
 
-    def __dir__(self):
+    def __dir__(self) -> list[str]:
         return dir(type(self)) + list(self.attributes.__dict__.keys())
 
 
@@ -365,38 +388,38 @@ class ResourceField:
         attributes to be accessed with '.' notation
     """
 
-    def __init__(self, params):
+    def __init__(self, params: dict[str, Any]):
         self.__dict__.update(**params)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return pformat(self.__dict__)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, ResourceField):
             return NotImplemented
         return self.__dict__ == other.__dict__
 
-    def __getitem__(self, name):
+    def __getitem__(self, name: str) -> Any:
         return self.__dict__.get(name)
 
     # Here resource.items will return items if available or resource.__dict__.items function if not
     # resource.get will call resource.__dict__.get after attempting resource.__dict__.get('get')
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         return self.__dict__.get(name, getattr(self.__dict__, name, None))
 
-    def __setattr__(self, name, value):
+    def __setattr__(self, name: str, value: Any) -> None:
         self.__dict__[name] = value
 
-    def __dir__(self):
+    def __dir__(self) -> list[str]:
         return dir(type(self)) + list(self.__dict__.keys())
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[tuple[str, Any]]:
         yield from self.__dict__.items()
 
-    def to_dict(self):
-        return self.__serialize(self)
+    def to_dict(self) -> dict[str, Any]:
+        return cast(dict[str, Any], self.__serialize(self))
 
-    def __serialize(self, field):
+    def __serialize(self, field: Any) -> Any:
         if isinstance(field, ResourceField):
             return {
                 k: self.__serialize(v) for k, v in field.__dict__.items()
