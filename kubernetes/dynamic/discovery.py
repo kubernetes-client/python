@@ -19,14 +19,20 @@ import hashlib
 import tempfile
 from functools import partial
 from collections import defaultdict
+from collections.abc import Iterator, KeysView
 from abc import abstractmethod, abstractproperty
+from typing import TYPE_CHECKING, Any, cast
 
 from json.decoder import JSONDecodeError
 from urllib3.exceptions import ProtocolError, MaxRetryError
 
 from kubernetes import __version__
-from .exceptions import NotFoundError, ResourceNotFoundError, ResourceNotUniqueError, ApiException, ServiceUnavailableError
+from kubernetes.client.exceptions import ApiException  # noqa: F401
+from .exceptions import NotFoundError, ResourceNotFoundError, ResourceNotUniqueError, ServiceUnavailableError
 from .resource import Resource, ResourceList
+
+if TYPE_CHECKING:
+    from .client import DynamicClient
 
 
 DISCOVERY_PREFIX = 'apis'
@@ -40,8 +46,10 @@ class Discoverer:
         Subclasses implement the abstract methods with different loading strategies.
     """
 
-    def __init__(self, client, cache_file):
+    def __init__(self, client: "DynamicClient", cache_file: str | None):
         self.client = client
+        self._cache: dict[str, Any]
+        self.__version: dict[str, Any]
         default_cache_id = self.client.configuration.host.encode('utf-8')
         try:
             default_cachefile_name = 'osrcp-{0}.json'.format(hashlib.md5(default_cache_id, usedforsecurity=False).hexdigest())
@@ -51,14 +59,15 @@ class Discoverer:
         self.__cache_file = cache_file or os.path.join(tempfile.gettempdir(), default_cachefile_name)
         self.__init_cache()
 
-    def __init_cache(self, refresh=False):
+    def __init_cache(self, refresh: bool = False) -> None:
         if refresh or not os.path.exists(self.__cache_file):
             self._cache = {'library_version': __version__}
             refresh = True
         else:
             try:
                 with open(self.__cache_file) as f:
-                    self._cache = json.load(f, cls=partial(CacheDecoder, self.client))
+                    decoder = cast(type[json.JSONDecoder], partial(CacheDecoder, self.client))
+                    self._cache = json.load(f, cls=decoder)
                 if self._cache.get('library_version') != __version__:
                     # Version mismatch, need to refresh cache
                     self.invalidate_cache()
@@ -70,7 +79,7 @@ class Discoverer:
         if refresh:
             self._write_cache()
 
-    def _write_cache(self):
+    def _write_cache(self) -> None:
         try:
             with open(self.__cache_file, 'w') as f:
                 json.dump(self._cache, f, cls=CacheEncoder)
@@ -78,27 +87,29 @@ class Discoverer:
             # Failing to write the cache isn't a big enough error to crash on
             pass
 
-    def invalidate_cache(self):
+    def invalidate_cache(self) -> None:
         self.__init_cache(refresh=True)
 
     @abstractproperty
-    def api_groups(self):
+    def api_groups(self) -> KeysView[str]:
         pass
 
     @abstractmethod
-    def search(self, prefix=None, group=None, api_version=None, kind=None, **kwargs):
+    def search(self, *, prefix: str | None = None, group: str | None = None,
+               api_version: str | None = None, kind: str | None = None,
+               **kwargs: Any) -> list[Resource | ResourceList]:
         pass
 
     @abstractmethod
-    def discover(self):
+    def discover(self) -> None:
         pass
 
     @property
-    def version(self):
+    def version(self) -> dict[str, Any]:
         return self.__version
 
-    def default_groups(self, request_resources=False):
-        groups = {}
+    def default_groups(self, request_resources: bool = False) -> dict[str, Any]:
+        groups: dict[str, Any] = {}
         groups['api'] = { '': {
             'v1': (ResourceGroup( True, resources=self.get_resources_for_api_version('api', '', 'v1', True) )
                 if request_resources else ResourceGroup(True))
@@ -109,7 +120,8 @@ class Discoverer:
         }}
         return groups
 
-    def parse_api_groups(self, request_resources=False, update=False):
+    def parse_api_groups(self, request_resources: bool = False,
+                         update: bool = False) -> dict[str, Any]:
         """ Discovers all API groups present in the cluster """
         if not self._cache.get('resources') or update:
             self._cache['resources'] = self._cache.get('resources', {})
@@ -118,7 +130,7 @@ class Discoverer:
             groups = self.default_groups(request_resources=request_resources)
 
             for group in groups_response:
-                new_group = {}
+                new_group: dict[str, ResourceGroup] = {}
                 for version_raw in group['versions']:
                     version = version_raw['version']
                     resource_group = self._cache.get('resources', {}).get(DISCOVERY_PREFIX, {}).get(group['name'], {}).get(version)
@@ -131,10 +143,10 @@ class Discoverer:
             self._cache['resources'].update(groups)
             self._write_cache()
 
-        return self._cache['resources']
+        return cast(dict[str, Any], self._cache['resources'])
 
-    def _load_server_info(self):
-        def just_json(_, serialized):
+    def _load_server_info(self) -> None:
+        def just_json(_: Any, serialized: dict[str, Any]) -> dict[str, Any]:
             return serialized
 
         if not self._cache.get('version'):
@@ -153,11 +165,13 @@ class Discoverer:
 
         self.__version = self._cache['version']
 
-    def get_resources_for_api_version(self, prefix, group, version, preferred):
+    def get_resources_for_api_version(
+        self, prefix: str, group: str, version: str, preferred: bool,
+    ) -> dict[str, list[Resource | ResourceList]]:
         """ returns a dictionary of resources associated with provided (prefix, group, version)"""
 
-        resources = defaultdict(list)
-        subresources = {}
+        resources: defaultdict[str, list[Resource | ResourceList]] = defaultdict(list)
+        subresources: dict[str, dict[str, dict[str, Any]]] = {}
 
         path = '/'.join(filter(None, [prefix, group, version]))
         try:
@@ -194,7 +208,7 @@ class Discoverer:
             resources[resource_list.kind].append(resource_list)
         return resources
 
-    def get(self, **kwargs):
+    def get(self, **kwargs: Any) -> Resource | ResourceList:
         """ Same as search, but will throw an error if there are multiple or no
             results. If there are multiple results and only one is an exact match
             on api_version, that resource will be returned.
@@ -223,35 +237,47 @@ class LazyDiscoverer(Discoverer):
         Resources for the cluster are loaded lazily.
     """
 
-    def __init__(self, client, cache_file):
+    def __init__(self, client: "DynamicClient", cache_file: str | None):
         Discoverer.__init__(self, client, cache_file)
         self.__update_cache = False
 
-    def discover(self):
+    def discover(self) -> None:
         self.__resources = self.parse_api_groups(request_resources=False)
 
-    def __maybe_write_cache(self):
+    def __maybe_write_cache(self) -> None:
         if self.__update_cache:
             self._write_cache()
             self.__update_cache = False
 
     @property
-    def api_groups(self):
-        return self.parse_api_groups(request_resources=False, update=True)['apis'].keys()
+    def api_groups(self) -> KeysView[str]:
+        return cast(
+            KeysView[str],
+            self.parse_api_groups(request_resources=False, update=True)['apis'].keys(),
+        )
 
-    def search(self, **kwargs):
+    def search(self, *, prefix: str | None = None, group: str | None = None,
+               api_version: str | None = None, kind: str | None = None,
+               **kwargs: Any) -> list[Resource | ResourceList]:
         # In first call, ignore ResourceNotFoundError and set default value for results
         try:
-            results = self.__search(self.__build_search(**kwargs), self.__resources, [])
+            results = self.__search(
+                self.__build_search(prefix, group, api_version, kind, **kwargs),
+                self.__resources, [],
+            )
         except ResourceNotFoundError:
             results = []
         if not results:
             self.invalidate_cache()
-            results = self.__search(self.__build_search(**kwargs), self.__resources, [])
+            results = self.__search(
+                self.__build_search(prefix, group, api_version, kind, **kwargs),
+                self.__resources, [],
+            )
         self.__maybe_write_cache()
         return results
 
-    def __search(self,  parts, resources, reqParams):
+    def __search(self, parts: list[Any], resources: dict[str, Any],
+                 reqParams: list[str]) -> list[Resource | ResourceList]:
         part = parts[0]
         if part != '*':
 
@@ -286,21 +312,25 @@ class LazyDiscoverer(Discoverer):
 
                     return []
                 else:
-                    return resourcePart
+                    return cast(list[Resource | ResourceList], resourcePart)
         else:
             matches = []
             for key in resources.keys():
                 matches.extend(self.__search([key] + parts[1:], resources, reqParams))
             return matches
 
-    def __build_search(self, prefix=None, group=None, api_version=None, kind=None, **kwargs):
+    def __build_search(self, prefix: str | None = None,
+                       group: str | None = None,
+                       api_version: str | None = None,
+                       kind: str | None = None,
+                       **kwargs: Any) -> list[Any]:
         if not group and api_version and '/' in api_version:
             group, api_version = api_version.split('/')
 
         items = [prefix, group, api_version, kind, kwargs]
         return list(map(lambda x: x or '*', items))
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[list[Resource | ResourceList]]:
         for prefix, groups in self.__resources.items():
             for group, versions in groups.items():
                 for version, rg in versions.items():
@@ -322,22 +352,27 @@ class EagerDiscoverer(Discoverer):
         All resources are discovered for the cluster upon object instantiation.
     """
 
-    def update(self, resources):
+    def update(self, resources: dict[str, Any]) -> None:
         self.__resources = resources
 
-    def __init__(self, client, cache_file):
+    def __init__(self, client: "DynamicClient", cache_file: str | None):
         Discoverer.__init__(self, client, cache_file)
 
-    def discover(self):
+    def discover(self) -> None:
         self.__resources = self.parse_api_groups(request_resources=True)
 
     @property
-    def api_groups(self):
+    def api_groups(self) -> KeysView[str]:
         """ list available api groups """
-        return self.parse_api_groups(request_resources=True, update=True)['apis'].keys()
+        return cast(
+            KeysView[str],
+            self.parse_api_groups(request_resources=True, update=True)['apis'].keys(),
+        )
 
 
-    def search(self, **kwargs):
+    def search(self, *, prefix: str | None = None, group: str | None = None,
+               api_version: str | None = None, kind: str | None = None,
+               **kwargs: Any) -> list[Resource | ResourceList]:
         """ Takes keyword arguments and returns matching resources. The search
             will happen in the following order:
                 prefix: The api prefix for a resource, ie, /api, /oapi, /apis. Can usually be ignored
@@ -348,20 +383,31 @@ class EagerDiscoverer(Discoverer):
 
             The arbitrary arguments can be any valid attribute for an Resource object
         """
-        results = self.__search(self.__build_search(**kwargs), self.__resources)
+        results = self.__search(
+            self.__build_search(prefix, group, api_version, kind, **kwargs),
+            self.__resources,
+        )
         if not results:
             self.invalidate_cache()
-            results = self.__search(self.__build_search(**kwargs), self.__resources)
+            results = self.__search(
+                self.__build_search(prefix, group, api_version, kind, **kwargs),
+                self.__resources,
+            )
         return results
 
-    def __build_search(self, prefix=None, group=None, api_version=None, kind=None, **kwargs):
+    def __build_search(self, prefix: str | None = None,
+                       group: str | None = None,
+                       api_version: str | None = None,
+                       kind: str | None = None,
+                       **kwargs: Any) -> list[Any]:
         if not group and api_version and '/' in api_version:
             group, api_version = api_version.split('/')
 
         items = [prefix, group, api_version, kind, kwargs]
         return list(map(lambda x: x or '*', items))
 
-    def __search(self, parts, resources):
+    def __search(self, parts: list[Any],
+                 resources: dict[str, Any]) -> list[Resource | ResourceList]:
         part = parts[0]
         resourcePart = resources.get(part)
 
@@ -378,7 +424,7 @@ class EagerDiscoverer(Discoverer):
                                 return [_resource]
                     return []
                 else:
-                    return resourcePart
+                    return cast(list[Resource | ResourceList], resourcePart)
         elif part == '*':
             matches = []
             for key in resources.keys():
@@ -386,7 +432,7 @@ class EagerDiscoverer(Discoverer):
             return matches
         return []
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[list[Resource | ResourceList]]:
         for _, groups in self.__resources.items():
             for _, versions in groups.items():
                 for _, resources in versions.items():
@@ -396,11 +442,12 @@ class EagerDiscoverer(Discoverer):
 
 class ResourceGroup:
     """Helper class for Discoverer container"""
-    def __init__(self, preferred, resources=None):
+    def __init__(self, preferred: bool,
+                 resources: dict[str, list[Resource | ResourceList]] | None = None):
         self.preferred = preferred
         self.resources = resources or {}
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, Any]:
         return {
             '_type': 'ResourceGroup',
             'preferred': self.preferred,
@@ -410,16 +457,16 @@ class ResourceGroup:
 
 class CacheEncoder(json.JSONEncoder):
 
-    def default(self, o):
+    def default(self, o: Any) -> Any:
         return o.to_dict()
 
 
 class CacheDecoder(json.JSONDecoder):
-    def __init__(self, client, *args, **kwargs):
+    def __init__(self, client: "DynamicClient", *args: Any, **kwargs: Any):
         self.client = client
         json.JSONDecoder.__init__(self, object_hook=self.object_hook, *args, **kwargs)
 
-    def object_hook(self, obj):
+    def object_hook(self, obj: dict[str, Any]) -> Any:
         if '_type' not in obj:
             return obj
         _type = obj.pop('_type')
