@@ -1,0 +1,50 @@
+diff --git a/kubernetes/aio/client/api_client.py b/kubernetes/aio/client/api_client.py
+index dbe1a0a..bb764c8 100644
+--- a/kubernetes/aio/client/api_client.py
++++ b/kubernetes/aio/client/api_client.py
+@@ -292,6 +292,9 @@ class ApiClient:
+         :return: RESTResponse
+         """
+ 
++        if _request_timeout is None:
++            _request_timeout = getattr(self.configuration, 'request_timeout', None)
++
+         try:
+             # perform request and return response
+             response_data = await self.rest_client.request(
+diff --git a/kubernetes/aio/client/configuration.py b/kubernetes/aio/client/configuration.py
+index 0564e4f..7a686d5 100644
+--- a/kubernetes/aio/client/configuration.py
++++ b/kubernetes/aio/client/configuration.py
+@@ -19,7 +19,7 @@ import http.client as httplib
+ import logging
+ from logging import FileHandler
+ import sys
+-from typing import Any, ClassVar, Dict, List, Literal, Optional, TypedDict, Union
++from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, TypedDict, Union
+ from typing_extensions import NotRequired, Self
+ 
+ 
+@@ -245,6 +245,7 @@ conf = client.Configuration(
+         date_format: str="%Y-%m-%d",
+         *,
+         debug: Optional[bool] = None,
++        request_timeout: Optional[Union[float, Tuple[float, float]]] = None,
+     ) -> None:
+         """Constructor
+         """
+@@ -362,6 +363,14 @@ conf = client.Configuration(
+            The retry ceiling is read from ``retries`` when set; otherwise it
+            follows the client-go default of at most 10 retries.
+         """
++        self.request_timeout = request_timeout
++        """Default timeout setting for API requests.
++
++           Accepts a single number (total request timeout in seconds) or a
++           ``(connect, read)`` tuple, matching ``_request_timeout``. An
++           explicit ``_request_timeout`` passed to an API call overrides
++           this value.
++        """
+         self.client_go_retry_backoff = None
+         """Backoff for Kubernetes client-go-compatible retries.
+ 
