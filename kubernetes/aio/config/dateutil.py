@@ -18,7 +18,7 @@ import re
 
 
 class TimezoneInfo(datetime.tzinfo):
-    def __init__(self, h, m):
+    def __init__(self, h: float, m: float) -> None:
         if h != 0:
             minutes = math.copysign(abs(m), h)
         elif math.copysign(1, h) < 0:
@@ -31,13 +31,13 @@ class TimezoneInfo(datetime.tzinfo):
             sign = "-" if self._delta < datetime.timedelta(0) else "+"
             self._name += "%s%02d:%02d" % (sign, abs(h), abs(m))
 
-    def utcoffset(self, dt):
+    def utcoffset(self, dt: datetime.datetime | None) -> datetime.timedelta:
         return self._delta
 
-    def tzname(self, dt):
+    def tzname(self, dt: datetime.datetime | None) -> str:
         return self._name
 
-    def dst(self, dt):
+    def dst(self, dt: datetime.datetime | None) -> datetime.timedelta:
         return datetime.timedelta(0)
 
 
@@ -54,7 +54,7 @@ _re_timezone = re.compile(r"([-+])(\d\d?):?(\d\d)?")
 MICROSEC_PER_SEC = 1000000
 
 
-def parse_rfc3339(s):
+def parse_rfc3339(s: str | datetime.datetime) -> datetime.datetime:
     if isinstance(s, datetime.datetime):
         if not s.tzinfo:
             return s.replace(tzinfo=UTC)
@@ -111,7 +111,7 @@ def parse_rfc3339(s):
 
 
 
-def format_rfc3339(date_time):
+def format_rfc3339(date_time: datetime.datetime) -> str:
     if date_time.tzinfo is None:
         date_time = date_time.replace(tzinfo=UTC)
     date_time = date_time.astimezone(UTC)
