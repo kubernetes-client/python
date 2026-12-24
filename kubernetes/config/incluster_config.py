@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from collections.abc import Mapping
 import os
 from time import monotonic
 
@@ -25,7 +26,7 @@ SERVICE_TOKEN_FILENAME = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 SERVICE_CERT_FILENAME = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 
 
-def _join_host_port(host, port):
+def _join_host_port(host: str, port: str) -> str:
     """Adapted golang's net.JoinHostPort"""
     template = "%s:%s"
     host_requires_bracketing = ':' in host or '%' in host
@@ -36,17 +37,21 @@ def _join_host_port(host, port):
 
 class InClusterConfigLoader:
     def __init__(self,
-                 token_filename,
-                 cert_filename,
-                 try_refresh_token=True,
-                 environ=os.environ):
+                 token_filename: str,
+                 cert_filename: str,
+                 try_refresh_token: bool = True,
+                 environ: Mapping[str, str] = os.environ) -> None:
         self._token_filename = token_filename
         self._cert_filename = cert_filename
         self._environ = environ
         self._try_refresh_token = try_refresh_token
         self._token_refresh_period = 60
+        self.host: str
+        self.ssl_ca_cert: str
+        self.token: str
+        self.token_expires_at: float
 
-    def load_and_set(self, client_configuration=None):
+    def load_and_set(self, client_configuration: Configuration | None = None) -> None:
         try_set_default = False
         if client_configuration is None:
             client_configuration = type.__call__(Configuration)
@@ -56,7 +61,7 @@ class InClusterConfigLoader:
         if try_set_default:
             Configuration.set_default(client_configuration)
 
-    def _load_config(self):
+    def _load_config(self) -> None:
         if (SERVICE_HOST_ENV_NAME not in self._environ
                 or SERVICE_PORT_ENV_NAME not in self._environ):
             raise ConfigException("Service host/port is not set.")
@@ -84,7 +89,7 @@ class InClusterConfigLoader:
 
         self.ssl_ca_cert = self._cert_filename
 
-    def _set_config(self, client_configuration):
+    def _set_config(self, client_configuration: Configuration) -> None:
         client_configuration.host = self.host
         client_configuration.ssl_ca_cert = self.ssl_ca_cert
         if self.token is not None:
@@ -92,14 +97,14 @@ class InClusterConfigLoader:
         if not self._try_refresh_token:
             return
 
-        def _refresh_api_key(client_configuration):
+        def _refresh_api_key(client_configuration: Configuration) -> None:
             if self.token_expires_at <= monotonic():
                 self._read_token_file()
             self._set_config(client_configuration)
 
-        client_configuration.refresh_api_key_hook = _refresh_api_key
+        client_configuration.refresh_api_key_hook = _refresh_api_key  # type: ignore[assignment]
 
-    def _read_token_file(self):
+    def _read_token_file(self) -> None:
         with open(self._token_filename) as f:
             content = f.read()
             if not content:
