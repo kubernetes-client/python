@@ -14,9 +14,9 @@
 
 import asyncio
 import socket
+import unittest
 
 import aiohttp
-import pytest
 
 from kubernetes.aio.client.configuration import Configuration
 from kubernetes.aio.client.rest import RESTClientObject
@@ -50,58 +50,59 @@ def _connector_kwargs(configuration):
     return captured
 
 
-def test_socket_options_are_forwarded_to_the_connector():
-    configuration = Configuration(host="https://localhost")
-    configuration.socket_options = KEEPALIVE_OPTIONS
-
-    kwargs = _connector_kwargs(configuration)
-
-    # aiohttp has no socket_options argument; the options travel through a factory
-    assert "socket_options" not in kwargs
-    assert "socket_factory" in kwargs
-
-
-def test_socket_factory_applies_the_options():
-    configuration = Configuration(host="https://localhost")
-    configuration.socket_options = KEEPALIVE_OPTIONS
-
-    factory = _connector_kwargs(configuration)["socket_factory"]
+def _keepalive_of(factory):
+    """Create a socket through ``factory`` and read SO_KEEPALIVE off it."""
     addr_info = socket.getaddrinfo("127.0.0.1", 80, type=socket.SOCK_STREAM)[0]
     sock = factory(addr_info)
     try:
-        assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 1
+        return sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE)
     finally:
         sock.close()
 
 
-def test_keep_alive_enables_tcp_keepalive():
-    configuration = Configuration(host="https://localhost")
-    configuration.keep_alive = True
+class TestAioSocketOptions(unittest.TestCase):
+    def test_socket_options_are_forwarded_to_the_connector(self):
+        configuration = Configuration(host="https://localhost")
+        configuration.socket_options = KEEPALIVE_OPTIONS
 
-    factory = _connector_kwargs(configuration)["socket_factory"]
-    addr_info = socket.getaddrinfo("127.0.0.1", 80, type=socket.SOCK_STREAM)[0]
-    sock = factory(addr_info)
-    try:
-        assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 1
-    finally:
-        sock.close()
+        kwargs = _connector_kwargs(configuration)
+
+        # aiohttp has no socket_options argument; the options travel through a factory
+        self.assertNotIn("socket_options", kwargs)
+        self.assertIn("socket_factory", kwargs)
+
+    def test_socket_factory_applies_the_options(self):
+        configuration = Configuration(host="https://localhost")
+        configuration.socket_options = KEEPALIVE_OPTIONS
+
+        factory = _connector_kwargs(configuration)["socket_factory"]
+
+        self.assertEqual(_keepalive_of(factory), 1)
+
+    def test_keep_alive_enables_tcp_keepalive(self):
+        configuration = Configuration(host="https://localhost")
+        configuration.keep_alive = True
+
+        factory = _connector_kwargs(configuration)["socket_factory"]
+
+        self.assertEqual(_keepalive_of(factory), 1)
+
+    def test_socket_options_take_precedence_over_keep_alive(self):
+        configuration = Configuration(host="https://localhost")
+        configuration.keep_alive = True
+        configuration.socket_options = [
+            (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 0)
+        ]
+
+        factory = _connector_kwargs(configuration)["socket_factory"]
+
+        self.assertEqual(_keepalive_of(factory), 0)
+
+    def test_no_socket_factory_without_options(self):
+        kwargs = _connector_kwargs(Configuration(host="https://localhost"))
+
+        self.assertNotIn("socket_factory", kwargs)
 
 
-def test_socket_options_take_precedence_over_keep_alive():
-    configuration = Configuration(host="https://localhost")
-    configuration.keep_alive = True
-    configuration.socket_options = [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 0)]
-
-    factory = _connector_kwargs(configuration)["socket_factory"]
-    addr_info = socket.getaddrinfo("127.0.0.1", 80, type=socket.SOCK_STREAM)[0]
-    sock = factory(addr_info)
-    try:
-        assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) == 0
-    finally:
-        sock.close()
-
-
-def test_no_socket_factory_without_options():
-    kwargs = _connector_kwargs(Configuration(host="https://localhost"))
-
-    assert "socket_factory" not in kwargs
+if __name__ == "__main__":
+    unittest.main()
