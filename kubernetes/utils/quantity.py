@@ -68,7 +68,12 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
     ValueError on invalid or unknown input
     """
     if isinstance(quantity, (int, float, Decimal)):
-        val = Decimal(quantity)
+        if isinstance(quantity, float) and not math.isfinite(quantity):
+            raise ValueError("Invalid number format: {}".format(quantity))
+        # A float carries the binary noise tail that the user never wrote, and the
+        # rounding below would inflate it into the result. str() gives the shortest
+        # decimal that round-trips, which is what format_quantity() uses too.
+        val = Decimal(str(quantity)) if isinstance(quantity, float) else Decimal(quantity)
         if not val.is_finite():
             raise ValueError("Invalid number format: {}".format(quantity))
         return _round_up_to_nano(val)
@@ -95,9 +100,6 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
         return _round_up_to_nano(number)
 
     if suffix.endswith("i"):
-        # handle SI inconsistency: "ki", "mi", "ni" and "ui" are not valid binary suffixes
-        if suffix[0] not in _BINARY_PREFIXES:
-            raise ValueError("{} has unknown suffix".format(quantity))
         base = 1024
         exponent = Decimal(_BINARY_PREFIXES.index(suffix[0]) + 1)
     elif len(suffix) == 1:
@@ -187,12 +189,12 @@ def format_quantity(
     if not suffix:
         return format(quantity_value, "f")
 
-    if suffix.endswith("i"):
+    if len(suffix) == 2 and suffix.endswith("i"):
         if suffix[0] not in _BINARY_PREFIXES:
             raise ValueError(f"{quantity_value} has unknown suffix")
         base = 1024
         exponent = Decimal(_BINARY_PREFIXES.index(suffix[0]) + 1)
-    elif len(suffix) == 1:
+    elif len(suffix) == 1 and suffix[0] in _EXPONENTS:
         base = 1000
         exponent = Decimal(_EXPONENTS[suffix[0]])
     else:

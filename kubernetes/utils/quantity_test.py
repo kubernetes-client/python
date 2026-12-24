@@ -64,6 +64,14 @@ class TestFormatQuantity(unittest.TestCase):
             format_quantity(0.3, "m", quantize=Decimal("0.01")), "300.00m"
         )
 
+    def test_format_quantity_rejects_an_unknown_suffix(self):
+        # An unknown suffix is a ValueError, not the KeyError a bare dict lookup
+        # would raise.
+        for suffix in ("K", "x", "Kxxi", "i"):
+            with self.subTest(suffix=suffix):
+                with self.assertRaises(ValueError):
+                    format_quantity(Decimal(1000), suffix)
+
     def test_format_quantity_still_round_trips(self):
         self.assertEqual(parse_quantity(format_quantity(Decimal(1024), "Ki")), Decimal(1024))
         self.assertEqual(format_quantity(Decimal(1536), "Ki"), "1.5Ki")
@@ -130,6 +138,13 @@ class TestParseQuantity(unittest.TestCase):
         for value, expected in cases.items():
             with self.subTest(value=value):
                 self.assertEqual(parse_quantity(value), expected)
+
+    def test_float_input_keeps_the_decimal_the_user_wrote(self):
+        # Decimal(0.1) carries the binary noise tail, which the nano rounding then
+        # inflated to 0.100000001.
+        for value in (0.1, 0.2, 1.1, -0.1):
+            with self.subTest(value=value):
+                self.assertEqual(parse_quantity(value), Decimal(str(value)))
 
     def test_rounds_numeric_input_finer_than_nano(self):
         self.assertEqual(
