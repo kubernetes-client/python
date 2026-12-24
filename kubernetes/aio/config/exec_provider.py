@@ -16,7 +16,7 @@ import asyncio.subprocess
 import json
 import os
 import sys
-
+from typing import Any
 from .config_exception import ConfigException
 
 
@@ -32,7 +32,7 @@ class ExecProvider(object):
     * caching
     """
 
-    def __init__(self, exec_config):
+    def __init__(self, exec_config: dict[str, Any]) -> None:
         for key in ['command', 'apiVersion']:
             if key not in exec_config:
                 raise ConfigException(
@@ -50,7 +50,7 @@ class ExecProvider(object):
                 additional_vars[name] = value
             self.env.update(additional_vars)
 
-    async def run(self, previous_response=None):
+    async def run(self, previous_response: dict[str, Any] | None = None) -> dict[str, Any]:
         # Validate the run can be executed on Windows
         if type(asyncio.get_event_loop()).__name__ == '_WindowsSelectorEventLoop':
             raise ConfigException(
