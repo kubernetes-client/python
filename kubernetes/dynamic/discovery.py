@@ -21,7 +21,7 @@ from functools import partial
 from collections import defaultdict
 from collections.abc import Iterator, KeysView
 from abc import abstractmethod, abstractproperty
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, overload
 
 from json.decoder import JSONDecodeError
 from urllib3.exceptions import ProtocolError, MaxRetryError
@@ -207,6 +207,15 @@ class Discoverer:
             resource_list = ResourceList(self.client, group=group, api_version=version, base_kind=resource['kind'])
             resources[resource_list.kind].append(resource_list)
         return resources
+
+    @overload
+    def get(self, *, prefix: str | None = None, group: str | None = None,
+            api_version: str | None = None, kind: str | None = None) -> Resource | ResourceList:
+        ...
+
+    @overload
+    def get(self, **kwargs: Any) -> Resource | ResourceList:
+        ...
 
     def get(self, **kwargs: Any) -> Resource | ResourceList:
         """ Same as search, but will throw an error if there are multiple or no

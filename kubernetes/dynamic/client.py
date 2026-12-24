@@ -14,7 +14,7 @@
 
 import json
 from collections.abc import Callable, Iterator
-from typing import Any, TypeVar, cast
+from typing import Any, Protocol, TypeVar, cast
 
 from kubernetes import watch
 from kubernetes.client.api_client import ApiClient
@@ -49,6 +49,11 @@ __all__ = [
 
 
 F = TypeVar('F', bound=Callable[..., Any])
+
+
+class _SupportsToDict(Protocol):
+    def to_dict(self) -> dict[str, Any]:
+        ...
 
 
 def meta_request(func: F) -> F:
@@ -102,14 +107,17 @@ class DynamicClient:
             raise ValueError("Namespace is required for {}.{}".format(resource.group_version, resource.kind))
         return namespace
 
-    def serialize_body(self, body: Any) -> Any:
+    def serialize_body(
+        self,
+        body: dict[str, Any] | list[dict[str, Any]] | ResourceInstance | ResourceField | _SupportsToDict | None,
+    ) -> Any:
         """Serialize body to raw dict so apiserver can handle it
 
         :param body: kubernetes resource body, current support: Union[Dict, ResourceInstance]
         """
         # This should match any `ResourceInstance` instances
         if callable(getattr(body, 'to_dict', None)):
-            return body.to_dict()
+            return cast(_SupportsToDict, body).to_dict()
         return body or {}
 
     def get(self, resource: Resource, name: str | None = None,
@@ -118,7 +126,7 @@ class DynamicClient:
         return self.request('get', path, **kwargs)
 
     def create(self, resource: Resource,
-               body: dict[str, Any] | ResourceInstance | ResourceField | None = None,
+               body: dict[str, Any] | ResourceInstance | ResourceField | _SupportsToDict | None = None,
                namespace: str | None = None, **kwargs: Any) -> Any:
         body = self.serialize_body(body)
         if resource.namespaced:
@@ -142,7 +150,7 @@ class DynamicClient:
         )
 
     def replace(self, resource: Resource,
-                body: dict[str, Any] | ResourceInstance | ResourceField | None = None,
+                body: dict[str, Any] | ResourceInstance | ResourceField | _SupportsToDict | None = None,
                 name: str | None = None, namespace: str | None = None,
                 **kwargs: Any) -> Any:
         body = self.serialize_body(body)
@@ -155,7 +163,8 @@ class DynamicClient:
         return self.request('put', path, body=body, **kwargs)
 
     def patch(self, resource: Resource,
-              body: dict[str, Any] | list[dict[str, Any]] | ResourceInstance | ResourceField | None = None,
+              body: (dict[str, Any] | list[dict[str, Any]] | ResourceInstance |
+                     ResourceField | _SupportsToDict | None) = None,
               name: str | None = None, namespace: str | None = None,
               **kwargs: Any) -> Any:
         body = self.serialize_body(body)
@@ -173,7 +182,7 @@ class DynamicClient:
         )
 
     def server_side_apply(self, resource: Resource,
-                          body: dict[str, Any] | ResourceInstance | ResourceField | None = None,
+                          body: dict[str, Any] | ResourceInstance | ResourceField | _SupportsToDict | None = None,
                           name: str | None = None,
                           namespace: str | None = None,
                           force_conflicts: bool | None = None,
