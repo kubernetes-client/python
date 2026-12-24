@@ -6,6 +6,7 @@ from unittest import mock
 import weakref
 
 import kubernetes
+from kubernetes.aio.client.api_client import ApiClient as AsyncApiClient
 from kubernetes.aio.client.configuration import Configuration as AsyncConfiguration
 from kubernetes.client.configuration import Configuration
 from kubernetes.client.rest import RESTClientObject
@@ -160,3 +161,102 @@ class TestAsyncConfigurationAuthSettings(unittest.IsolatedAsyncioTestCase):
             (await config.auth_settings())['BearerToken']['value'],
             'Bearer new',
         )
+
+class TestRequestTimeout(unittest.TestCase):
+    def test_default_request_timeout_is_none(self):
+        config = Configuration()
+        self.assertIsNone(config.request_timeout)
+
+        client = kubernetes.client.ApiClient(configuration=config)
+        with mock.patch.object(client.rest_client, 'request', return_value=mock.Mock()) as req:
+            client.call_api('GET', '/api/v1/pods')
+
+        self.assertIsNone(req.call_args.kwargs['_request_timeout'])
+
+    def test_configuration_request_timeout_used_as_default(self):
+        for timeout in (10, (3, 15)):
+            with self.subTest(timeout=timeout):
+                config = Configuration(request_timeout=timeout)
+                client = kubernetes.client.ApiClient(configuration=config)
+                with mock.patch.object(
+                    client.rest_client, 'request', return_value=mock.Mock()
+                ) as req:
+                    client.call_api('GET', '/api/v1/pods')
+
+                self.assertEqual(req.call_args.kwargs['_request_timeout'], timeout)
+
+    def test_explicit_request_timeout_overrides_configuration(self):
+        config = Configuration(request_timeout=30)
+        client = kubernetes.client.ApiClient(configuration=config)
+
+        for explicit in (5, (1, 2), 0):
+            with self.subTest(explicit=explicit):
+                with mock.patch.object(
+                    client.rest_client, 'request', return_value=mock.Mock()
+                ) as req:
+                    client.call_api(
+                        'GET',
+                        '/api/v1/pods',
+                        _request_timeout=explicit,
+                    )
+
+                self.assertEqual(req.call_args.kwargs['_request_timeout'], explicit)
+
+    def test_default_configuration_copy_preserves_request_timeout(self):
+        prev_default = Configuration._default
+        self.addCleanup(Configuration.set_default, prev_default)
+
+        default_config = Configuration()
+        default_config.request_timeout = (2, 10)
+        Configuration.set_default(default_config)
+
+        client = kubernetes.client.ApiClient()
+        self.assertEqual(client.configuration.request_timeout, (2, 10))
+        with mock.patch.object(client.rest_client, 'request', return_value=mock.Mock()) as req:
+            client.call_api('GET', '/api/v1/pods')
+
+        self.assertEqual(req.call_args.kwargs['_request_timeout'], (2, 10))
+
+
+class TestAsyncRequestTimeout(unittest.IsolatedAsyncioTestCase):
+    async def test_default_request_timeout_is_none(self):
+        config = AsyncConfiguration()
+        self.assertIsNone(config.request_timeout)
+
+        client = AsyncApiClient(configuration=config)
+        self.addAsyncCleanup(client.close)
+        with mock.patch.object(
+            client.rest_client, 'request', new=mock.AsyncMock(return_value=mock.Mock())
+        ) as req:
+            await client.call_api('GET', '/api/v1/pods')
+
+        self.assertIsNone(req.call_args.kwargs['_request_timeout'])
+
+    async def test_configuration_request_timeout_used_as_default(self):
+        for timeout in (15, (2, 10)):
+            with self.subTest(timeout=timeout):
+                config = AsyncConfiguration(request_timeout=timeout)
+                client = AsyncApiClient(configuration=config)
+                self.addAsyncCleanup(client.close)
+                with mock.patch.object(
+                    client.rest_client, 'request', new=mock.AsyncMock(return_value=mock.Mock())
+                ) as req:
+                    await client.call_api('GET', '/api/v1/pods')
+
+                self.assertEqual(req.call_args.kwargs['_request_timeout'], timeout)
+
+    async def test_explicit_request_timeout_overrides_configuration(self):
+        config = AsyncConfiguration(request_timeout=30)
+        client = AsyncApiClient(configuration=config)
+        self.addAsyncCleanup(client.close)
+
+        with mock.patch.object(
+            client.rest_client, 'request', new=mock.AsyncMock(return_value=mock.Mock())
+        ) as req:
+            await client.call_api(
+                'GET',
+                '/api/v1/pods',
+                _request_timeout=5,
+            )
+
+        self.assertEqual(req.call_args.kwargs['_request_timeout'], 5)
