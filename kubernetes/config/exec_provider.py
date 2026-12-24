@@ -11,12 +11,18 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from __future__ import annotations
+
 import json
 import os
 import subprocess
 import sys
+from typing import TYPE_CHECKING, Any
 
 from .config_exception import ConfigException
+
+if TYPE_CHECKING:
+    from .kube_config import ConfigNode
 
 
 class ExecProvider:
@@ -31,7 +37,7 @@ class ExecProvider:
     * caching
     """
 
-    def __init__(self, exec_config, cwd, cluster=None):
+    def __init__(self, exec_config: ConfigNode, cwd: str | None, cluster: ConfigNode | None = None) -> None:
         """
         exec_config must be of type ConfigNode because we depend on
         safe_get(self, key) to correctly handle optional exec provider
@@ -41,11 +47,11 @@ class ExecProvider:
             if key not in exec_config:
                 raise ConfigException(
                     'exec: malformed request. missing key \'%s\'' % key)
-        self.api_version = exec_config['apiVersion']
-        self.args = [exec_config['command']]
+        self.api_version: str = exec_config['apiVersion']
+        self.args: list[str] = [exec_config['command']]
         if exec_config.safe_get('args'):
             self.args.extend(exec_config['args'])
-        self.env = os.environ.copy()
+        self.env: dict[str, str] = os.environ.copy()
         if exec_config.safe_get('env'):
             additional_vars = {}
             for item in exec_config['env']:
@@ -53,14 +59,15 @@ class ExecProvider:
                 value = item['value']
                 additional_vars[name] = value
             self.env.update(additional_vars)
+        self.cluster: ConfigNode | None
         if exec_config.safe_get('provideClusterInfo'):
             self.cluster = cluster
         else:
             self.cluster = None
-        self.cwd = cwd or None
+        self.cwd: str | None = cwd or None
     
     @property
-    def shell(self):
+    def shell(self) -> bool:
         # for windows systems `shell` should be `True`
         # for other systems like linux or darwin `shell` should be `False`
         # referenes:
@@ -68,9 +75,9 @@ class ExecProvider:
         # https://docs.python.org/3/library/sys.html#sys.platform
         return sys.platform in ("win32", "cygwin")
 
-    def run(self, previous_response=None):
+    def run(self, previous_response: dict[str, Any] | None = None) -> dict[str, Any]:
         is_interactive = hasattr(sys.stdout, 'isatty') and sys.stdout.isatty()
-        kubernetes_exec_info = {
+        kubernetes_exec_info: dict[str, Any] = {
             'apiVersion': self.api_version,
             'kind': 'ExecCredential',
             'spec': {
