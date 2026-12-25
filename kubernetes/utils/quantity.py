@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import math
+import re
 from decimal import ROUND_UP, Decimal, DecimalException, InvalidOperation, localcontext
 
 _EXPONENTS = {
@@ -28,6 +29,8 @@ _EXPONENTS = {
 
 # Only these prefixes exist in base 1024 (Ki, Mi, Gi, Ti, Pi, Ei).
 _BINARY_PREFIXES = "KMGTPE"
+
+_PLAIN_DECIMAL_RE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
 
 # A quantity cannot hold more precision than one nano unit, and the API server
 # rounds anything finer up to it.
@@ -88,6 +91,9 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
     elif len(quantity) >= 1 and quantity[-1] in _EXPONENTS:
         number = quantity[:-1]
         suffix = quantity[-1:]
+
+    if suffix is not None and not _PLAIN_DECIMAL_RE.fullmatch(number.strip()):
+        raise ValueError("Invalid number format: {}".format(number))
 
     try:
         number = Decimal(number)
