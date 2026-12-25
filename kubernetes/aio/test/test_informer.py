@@ -497,6 +497,38 @@ class TestSharedInformerWatchLoop(IsolatedAsyncioTestCase):
 
         self.assertEqual(informer.cache.list_keys(), ["default/p1"])
 
+    async def test_stop_from_handler_does_not_read_the_next_event(self):
+        """stop() from a handler must not wait for the next stream read."""
+        first = {"type": ADDED, "object": _make_pod("default", "p1")}
+
+        class _BlockingAfterFirst:
+            def __init__(self):
+                self._sent = False
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self._sent:
+                    self._sent = True
+                    return first
+                # The next read never returns, as with resync_period == 0.
+                await asyncio.sleep(3600)
+
+        watch = _FakeWatch([_Script()])
+        informer, _ = self._make_informer(watch)
+        watch.stream = lambda func, **kw: _BlockingAfterFirst()
+
+        async def handler(obj):
+            await informer.stop()
+
+        informer.add_event_handler(ADDED, handler)
+        informer.start()
+        await asyncio.wait_for(informer._task, 2.0)
+
+        self.assertTrue(watch.stopped)
+        self.assertEqual(informer.cache.list_keys(), ["default/p1"])
+
     async def test_wait_for_sync_times_out(self):
         list_func = AsyncMock(return_value=_list_response())
         informer = SharedInformer(list_func=list_func)
