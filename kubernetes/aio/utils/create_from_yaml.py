@@ -67,7 +67,7 @@ async def create_from_yaml(
         Valid values are: - All: all dry run stages will be processed
     """
 
-    with open(path.abspath(yaml_file)) as f:
+    with open(path.abspath(yaml_file), encoding='utf-8') as f:
         yml_document_all = yaml.safe_load_all(f)
         api_exceptions = []
         k8s_objects = []
