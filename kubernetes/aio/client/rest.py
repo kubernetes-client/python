@@ -16,10 +16,9 @@ import io
 import json
 import re
 import ssl
-from typing import Any, Dict, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional, Union
 
 import aiohttp
-import aiohttp_retry
 from multidict import CIMultiDict
 
 from kubernetes.aio.utils.retry import (
@@ -28,6 +27,9 @@ from kubernetes.aio.utils.retry import (
     retry_after_backoff,
 )
 from kubernetes.aio.client.exceptions import ApiException, ApiValueError
+
+if TYPE_CHECKING:
+    import aiohttp_retry
 
 RESTResponseType = aiohttp.ClientResponse
 
@@ -84,6 +86,11 @@ class RESTClientObject:
             self.ssl_context.check_hostname = False
             self.ssl_context.verify_mode = ssl.CERT_NONE
 
+        # Honor assert_hostname like the urllib3 client. Only when verify_ssl is
+        # on: enabling check_hostname would otherwise turn verification back on.
+        if configuration.verify_ssl and configuration.assert_hostname is not None:
+            self.ssl_context.check_hostname = bool(configuration.assert_hostname)
+
         if configuration.disable_strict_ssl_verification:
             self.ssl_context.verify_flags &= ~ssl.VERIFY_X509_STRICT
 
@@ -93,20 +100,23 @@ class RESTClientObject:
         retries = configuration.retries
         if retries is None:
             self._effective_retry_options = None
-        elif isinstance(retries, aiohttp_retry.RetryOptionsBase):
-            self._effective_retry_options = retries
-        elif isinstance(retries, int):
-            self._effective_retry_options = aiohttp_retry.ExponentialRetry(
-                attempts=retries,
-                factor=2.0,
-                start_timeout=0.1,
-                max_timeout=120.0
-            )
         else:
-            self._effective_retry_options = None
+            import aiohttp_retry
+
+            if isinstance(retries, aiohttp_retry.RetryOptionsBase):
+                self._effective_retry_options = retries
+            elif isinstance(retries, int):
+                self._effective_retry_options = aiohttp_retry.ExponentialRetry(
+                    attempts=retries,
+                    factor=2.0,
+                    start_timeout=0.1,
+                    max_timeout=120.0
+                )
+            else:
+                self._effective_retry_options = None
 
         self.pool_manager: Optional[aiohttp.ClientSession] = None
-        self.retry_client: Optional[aiohttp_retry.RetryClient] = None
+        self.retry_client: Optional["aiohttp_retry.RetryClient"] = None
 
     async def close(self) -> None:
         if self.pool_manager:
@@ -290,7 +300,7 @@ class RESTClientObject:
                          declared content type."""
                 raise ApiException(status=0, reason=msg)
 
-        pool_manager: Union[aiohttp.ClientSession, aiohttp_retry.RetryClient]
+        pool_manager: Union[aiohttp.ClientSession, "aiohttp_retry.RetryClient"]
 
         # https pool manager
         if self.pool_manager is None:
@@ -308,6 +318,8 @@ class RESTClientObject:
             and not client_go_read_retries
         ):
             if self.retry_client is None:
+                import aiohttp_retry
+
                 self.retry_client = aiohttp_retry.RetryClient(
                     client_session=self.pool_manager,
                     retry_options=self._effective_retry_options

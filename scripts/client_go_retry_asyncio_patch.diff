@@ -1,7 +1,7 @@
 diff --git a/kubernetes/aio/client/configuration.py b/kubernetes/aio/client/configuration.py
 --- a/kubernetes/aio/client/configuration.py
 +++ b/kubernetes/aio/client/configuration.py
-@@ -355,6 +355,22 @@
+@@ -359,6 +359,22 @@
          self.retries = retries
          """Retry configuration
          """
@@ -27,9 +27,8 @@ diff --git a/kubernetes/aio/client/configuration.py b/kubernetes/aio/client/conf
 diff --git a/kubernetes/aio/client/rest.py b/kubernetes/aio/client/rest.py
 --- a/kubernetes/aio/client/rest.py
 +++ b/kubernetes/aio/client/rest.py
-@@ -21,7 +21,12 @@
+@@ -21,6 +21,11 @@
  import aiohttp
- import aiohttp_retry
  from multidict import CIMultiDict
  
 +from kubernetes.aio.utils.retry import (
@@ -39,8 +38,8 @@ diff --git a/kubernetes/aio/client/rest.py b/kubernetes/aio/client/rest.py
 +)
  from kubernetes.aio.client.exceptions import ApiException, ApiValueError
  
- RESTResponseType = aiohttp.ClientResponse
-@@ -284,7 +289,16 @@
+ if TYPE_CHECKING:
+@@ -302,7 +307,16 @@
              self.pool_manager = self._create_pool_manager()
          pool_manager = self.pool_manager
  
@@ -56,9 +55,9 @@ diff --git a/kubernetes/aio/client/rest.py b/kubernetes/aio/client/rest.py
 +            and not client_go_read_retries
 +        ):
              if self.retry_client is None:
-                 self.retry_client = aiohttp_retry.RetryClient(
-                     client_session=self.pool_manager,
-@@ -292,6 +306,38 @@
+                 import aiohttp_retry
+ 
+@@ -312,6 +326,38 @@
                  )
              pool_manager = self.retry_client
  

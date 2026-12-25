@@ -93,6 +93,13 @@ __all__ = [
     "ApiKeyError",
     "ApiAttributeError",
     "ApiException",
+    "BadRequestException",
+    "NotFoundException",
+    "UnauthorizedException",
+    "ForbiddenException",
+    "ServiceException",
+    "ConflictException",
+    "UnprocessableEntityException",
     "AdmissionregistrationV1ServiceReference",
     "AdmissionregistrationV1WebhookClientConfig",
     "ApiextensionsV1ServiceReference",
@@ -1021,6 +1028,13 @@ if _typing.TYPE_CHECKING:
     from kubernetes.aio.client.exceptions import ApiKeyError as ApiKeyError
     from kubernetes.aio.client.exceptions import ApiAttributeError as ApiAttributeError
     from kubernetes.aio.client.exceptions import ApiException as ApiException
+    from kubernetes.aio.client.exceptions import BadRequestException as BadRequestException
+    from kubernetes.aio.client.exceptions import NotFoundException as NotFoundException
+    from kubernetes.aio.client.exceptions import UnauthorizedException as UnauthorizedException
+    from kubernetes.aio.client.exceptions import ForbiddenException as ForbiddenException
+    from kubernetes.aio.client.exceptions import ServiceException as ServiceException
+    from kubernetes.aio.client.exceptions import ConflictException as ConflictException
+    from kubernetes.aio.client.exceptions import UnprocessableEntityException as UnprocessableEntityException
 
     # import models into sdk package
     from kubernetes.aio.client.models.admissionregistration_v1_service_reference import AdmissionregistrationV1ServiceReference as AdmissionregistrationV1ServiceReference
@@ -1948,6 +1962,13 @@ else:
         "ApiKeyError": ".exceptions",
         "ApiAttributeError": ".exceptions",
         "ApiException": ".exceptions",
+        "BadRequestException": ".exceptions",
+        "NotFoundException": ".exceptions",
+        "UnauthorizedException": ".exceptions",
+        "ForbiddenException": ".exceptions",
+        "ServiceException": ".exceptions",
+        "ConflictException": ".exceptions",
+        "UnprocessableEntityException": ".exceptions",
         "AdmissionregistrationV1ServiceReference": ".models.admissionregistration_v1_service_reference",
         "AdmissionregistrationV1WebhookClientConfig": ".models.admissionregistration_v1_webhook_client_config",
         "ApiextensionsV1ServiceReference": ".models.apiextensions_v1_service_reference",
