@@ -763,7 +763,7 @@ class KubeConfigMerger:
         self.config_saved = copy.deepcopy(self.config_files)
 
     def load_config(self, path: str) -> None:
-        with open(path) as f:
+        with open(path, encoding='utf-8') as f:
             config = yaml.safe_load(f)
 
         if config is None:
@@ -805,7 +805,7 @@ class KubeConfigMerger:
         self.config_saved = copy.deepcopy(self.config_files)
 
     def save_config(self, path: str) -> None:
-        with open(path, 'w') as f:
+        with open(path, 'w', encoding='utf-8') as f:
             yaml.safe_dump(self.config_files[path], f,
                            default_flow_style=False)
 
