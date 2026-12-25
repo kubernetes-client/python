@@ -1,10 +1,17 @@
+from __future__ import annotations
+
 import asyncio.subprocess
+from collections.abc import Mapping
 import json
 import shlex
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .kube_config import ConfigNode
 
 
-async def google_auth_credentials(provider):
+async def google_auth_credentials(provider: ConfigNode | Mapping[str, Any]) -> SimpleNamespace:
 
     if 'cmd-path' not in provider or 'cmd-args' not in provider:
         raise ValueError('GoogleAuth via gcloud is supported! Values for cmd-path, cmd-args are required.')
@@ -17,9 +24,9 @@ async def google_auth_credentials(provider):
                                               stderr=asyncio.subprocess.PIPE)
     proc = await cmd_exec
 
-    data = await proc.stdout.read()
-    data = data.decode('ascii').rstrip()
-    data = json.loads(data)
+    assert proc.stdout is not None
+    raw_data = await proc.stdout.read()
+    data = json.loads(raw_data.decode('ascii').rstrip())
 
     await proc.wait()
     return SimpleNamespace(
