@@ -15,18 +15,19 @@
 import json
 import sys
 import traceback
+from typing import Any
 
-from kubernetes.aio.client.rest import ApiException
+from kubernetes.aio.client.exceptions import ApiException
 
 
-def api_exception(e):
+def api_exception(e: ApiException) -> "DynamicApiError":
     """
     Returns the proper Exception class for the given kubernetes.client.rest.ApiException object
     https://github.com/kubernetes/community/blob/master/contributors/devel/api-conventions.md#success-codes
     """
     _, _, exc_traceback = sys.exc_info()
     tb = '\n'.join(traceback.format_tb(exc_traceback))
-    return {
+    status_to_exception: dict[int | None, type[DynamicApiError]] = {
         400: BadRequestError,
         401: UnauthorizedError,
         403: ForbiddenError,
@@ -39,19 +40,20 @@ def api_exception(e):
         500: InternalServerError,
         503: ServiceUnavailableError,
         504: ServerTimeoutError,
-    }.get(e.status, DynamicApiError)(e, tb)
+    }
+    return status_to_exception.get(e.status, DynamicApiError)(e, tb)
 
 
 class DynamicApiError(ApiException):
     """ Generic API Error for the dynamic client """
-    def __init__(self, e, tb=None):
+    def __init__(self, e: ApiException, tb: str | None = None):
         self.status = e.status
         self.reason = e.reason
         self.body = e.body
         self.headers = e.headers
         self.original_traceback = tb
 
-    def __str__(self):
+    def __str__(self) -> str:
         error_message = [str(self.status), "Reason: {}".format(self.reason)]
         if self.headers:
             error_message.append("HTTP response headers: {}".format(self.headers))
@@ -64,7 +66,7 @@ class DynamicApiError(ApiException):
 
         return '\n'.join(error_message)
 
-    def summary(self):
+    def summary(self) -> Any:
         if self.body:
             if self.headers and self.headers.get('Content-Type') == 'application/json':
                 message = json.loads(self.body).get('message')
