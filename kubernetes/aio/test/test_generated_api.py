@@ -423,6 +423,11 @@ class GeneratedAsyncApiTest(IsolatedAsyncioTestCase):
             _request_timeout=(0.5, 1),
         )
         self.assertEqual('...', output)
+        # A connect value of 0 means no limit, as in the REST client.
+        response = await websocket_client.request(
+            'GET', self.configuration.host + '/api/v1/namespaces/default/'
+            'pods/pod/exec', _request_timeout=(0, 1))
+        self.assertEqual(b'...', response.data)
 
         self.websocket_delay = 1
         with self.assertRaises(asyncio.TimeoutError):
@@ -474,27 +479,38 @@ class GeneratedAsyncApiTest(IsolatedAsyncioTestCase):
 
         await asyncio.wait_for(exec_without_handshake(), timeout=3)
 
-    async def test_websocket_exec_cancel_closes_finished_handshake(self):
+    async def test_websocket_exec_closes_handshake_finished_too_late(self):
         websocket_client = WsApiClient(self.configuration)
         self.addAsyncCleanup(websocket_client.close)
-        stream = await websocket_client.request(
-            'GET', self.configuration.host + '/api/v1/namespaces/default/'
-            'pods/pod/exec', _preload_content=False, _request_timeout=5)
         ws_connect = aiohttp.ClientSession.ws_connect
         connected = []
 
-        async def connect_then_cancel_caller(session, *args, **kwargs):
+        async def cancel_caller_on_connect(session, *args, **kwargs):
             connected.append(await ws_connect(session, *args, **kwargs))
             caller.cancel()  # the caller is cancelled as the handshake ends
             return connected[-1]
 
-        with patch.object(aiohttp.ClientSession, 'ws_connect',
-                          connect_then_cancel_caller):
-            caller = asyncio.create_task(stream)
-            with self.assertRaises(asyncio.CancelledError):
-                await caller
+        async def connect_past_deadline(session, *args, **kwargs):
+            connected.append(await ws_connect(session, *args, **kwargs))
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                pass  # the handshake ends after the deadline
+            return connected[-1]
 
-        self.assertTrue(connected[0].closed)
+        for fake, error in ((cancel_caller_on_connect, asyncio.CancelledError),
+                            (connect_past_deadline, asyncio.TimeoutError)):
+            with self.subTest(error=error):
+                stream = await websocket_client.request(
+                    'GET', self.configuration.host + '/api/v1/namespaces/'
+                    'default/pods/pod/exec', _preload_content=False,
+                    _request_timeout=0.5)
+                with patch.object(aiohttp.ClientSession, 'ws_connect', fake):
+                    caller = asyncio.create_task(stream)
+                    with self.assertRaises(error):
+                        await caller
+
+                self.assertTrue(connected[-1].closed)
 
     async def test_dynamic_discovery_uses_real_async_transport(self):
         self.response = {'major': '1', 'minor': '36'}
