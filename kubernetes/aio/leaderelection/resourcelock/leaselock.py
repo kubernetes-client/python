@@ -13,7 +13,7 @@
 # limitations under the License.
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from kubernetes.aio import client
 from kubernetes.aio.client.api_client import ApiClient
@@ -143,23 +143,33 @@ class LeaseLock(BaseLock):
                 lease.spec.lease_duration_seconds
             )
         if lease.spec.acquire_time:
-            leader_election_record.acquire_time = str(
-                datetime.replace(lease.spec.acquire_time, tzinfo=None)
+            leader_election_record.acquire_time = self.time_from_utc(
+                lease.spec.acquire_time
             )
         if lease.spec.renew_time:
-            leader_election_record.renew_time = str(
-                datetime.replace(lease.spec.renew_time, tzinfo=None)
+            leader_election_record.renew_time = self.time_from_utc(
+                lease.spec.renew_time
             )
 
         return leader_election_record
 
-    # conversion between kubernetes ISO formatted time and elector record time
+    # The election record holds naive local time, the Lease holds UTC.
     def time_str_to_iso(self, str_time) -> str | None:
-        formats = ["%Y-%m-%d %H:%M:%S.%f%z", "%Y-%m-%d %H:%M:%S.%f"]
+        # str(datetime) omits the microseconds when they are exactly zero
+        formats = [
+            "%Y-%m-%d %H:%M:%S.%f%z",
+            "%Y-%m-%d %H:%M:%S.%f",
+            "%Y-%m-%d %H:%M:%S%z",
+            "%Y-%m-%d %H:%M:%S",
+        ]
         for fmt in formats:
             try:
-                return datetime.strptime(str_time, fmt).isoformat() + "Z"
+                parsed = datetime.strptime(str_time, fmt)
             except ValueError:
-                pass
+                continue
+            return parsed.astimezone(timezone.utc).isoformat()
         logger.error("Failed to parse time string: %s", str_time)
         return None
+
+    def time_from_utc(self, value: datetime) -> str:
+        return str(value.astimezone().replace(tzinfo=None))
