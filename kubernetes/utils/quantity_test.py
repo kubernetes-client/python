@@ -97,6 +97,52 @@ class TestParseQuantity(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(parse_quantity(value), expected)
 
+    def test_rejects_exponent_notation_with_a_suffix(self):
+        cases = (
+            "1e3n",
+            "1e3m",
+            "1e3k",
+            "1e3Ki",
+            "1e-3n",
+            "1.5e3M",
+            "1e+3n",
+            "0.1e2k",
+            "1E3k",
+            " 1e3k",
+            "1e3E",
+            "1_0k",
+        )
+        for value in cases:
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    parse_quantity(value)
+
+    def test_parses_exponent_notation_without_a_suffix(self):
+        cases = {
+            "1e3": Decimal("1e3"),
+            "1E3": Decimal("1E3"),
+            "1.5e3": Decimal("1.5e3"),
+            "1e+3": Decimal("1e+3"),
+            "1e-3": Decimal("1e-3"),
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(parse_quantity(value), expected)
+
+    def test_parses_plain_decimal_notation_with_a_suffix(self):
+        cases = {
+            "1k": Decimal("1000"),
+            "1Ki": Decimal("1024"),
+            " 100Mi": Decimal("104857600"),
+            "+1.5Mi": Decimal("1572864.0"),
+            "-2m": Decimal("-0.002"),
+            ".5k": Decimal("500.0"),
+            "1.k": Decimal("1000"),
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(parse_quantity(value), expected)
+
     def test_rejects_an_uppercase_k_suffix(self):
         # The API server only accepts an uppercase K as the binary "Ki", so a
         # manifest using "1K" is refused by the cluster.
