@@ -64,6 +64,8 @@ async def _wait(coro: Awaitable[T], timeout: float) -> T:
         if not task.done():
             task.cancel()
             await asyncio.wait({task})
+        if not task.cancelled():
+            task.exception()  # retrieved even if it is not returned
     if not done:
         raise asyncio.TimeoutError()
     return task.result()
@@ -78,8 +80,9 @@ async def _ws_connect(
     ))
     try:
         return await _wait(task, deadline)
-    except asyncio.CancelledError:
-        # The handshake may have finished just as the caller was cancelled.
+    except BaseException:
+        # The handshake may have finished after the deadline or just as the
+        # caller was cancelled.
         if task.done() and not task.cancelled() and task.exception() is None:
             await task.result().close()
         raise
@@ -115,7 +118,7 @@ class _WsConnect(Coroutine[Any, Any, ClientWebSocketResponse]):
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        await self._ws.__aexit__(exc_type, exc, tb)
+        return await self._ws.__aexit__(exc_type, exc, tb)
 
 
 class WsResponse(RESTResponse):
@@ -325,7 +328,7 @@ class WsApiClient(ApiClient):
                 ws_receive=read_timeout,
                 ws_close=DEFAULT_WS_CLIENT_TIMEOUT.ws_close,
             )
-        if connect_timeout is None:
+        if not connect_timeout:
             # ws_connect defaults to decoding text on aiohttp versions with
             # a generic ClientWebSocketResponse.
             connect = cast(
