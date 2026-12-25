@@ -165,7 +165,7 @@ class SharedInformer:
         }
 
         self._watch: Watch | None = None
-        self._task: asyncio.Task | None = None
+        self._task: asyncio.Task[None] | None = None
         self._stop_event = asyncio.Event()
         # RV of the last list or processed watch event (an event dropped on
         # stop is not processed); None forces a full re-list.
@@ -287,13 +287,13 @@ class SharedInformer:
         if task is None or task.done():
             self._task = None
             return
+        watch = self._watch
+        if watch is not None:
+            watch.stop()
         if task is asyncio.current_task():
             # Keep _task so that start() does not run a second loop while
             # this one is still exiting.
             return
-        watch = self._watch
-        if watch is not None:
-            watch.stop()
         task.cancel()
         try:
             await task
@@ -306,7 +306,7 @@ class SharedInformer:
     # ---------------------------------------------------------------- #
 
     def _build_kwargs(self) -> dict[str, Any]:
-        kw = {}
+        kw: dict[str, Any] = {}
         if self._namespace is not None:
             kw["namespace"] = self._namespace
         if self._label_selector is not None:
@@ -489,6 +489,11 @@ class SharedInformer:
                             BOOKMARK, event.get("raw_object", obj))
                     elif evt_type == ERROR:
                         await self._fire(ERROR, obj)
+                    if self._stop_event.is_set():
+                        # A handler awaited stop(): do not block on the next
+                        # read, which may never return when there is no
+                        # resync period.
+                        break
                 stream_closed, watch_end = True, time.monotonic()
             except ApiException as exc:
                 if exc.status == 410:
