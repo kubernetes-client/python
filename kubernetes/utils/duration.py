@@ -31,7 +31,9 @@ maxDuration_ms = (((99999 * 3600) + (59 * 60) + 59) * 1_000) + 999
 
 # Go's time.Duration format and range.
 reGoDuration = re.compile(r'[-+]?(0|(([0-9]+\.?[0-9]*|\.[0-9]+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)')
-_MAX_GO_DURATION_MICROS = (2 ** 63 - 1) // 1000
+_MAX_GO_DURATION_NS = 2 ** 63 - 1
+_MIN_GO_DURATION_NS = -(2 ** 63)
+_MAX_GO_DURATION_MICROS = _MAX_GO_DURATION_NS // 1000
 maxGoDuration = datetime.timedelta(microseconds=_MAX_GO_DURATION_MICROS)
 
 _NS_PER_UNIT = {
@@ -230,7 +232,7 @@ def _parse_go_duration(value: Any) -> Any:
     if not reGoDuration.fullmatch(value):
         raise ValueError("Invalid duration format: {}".format(value))
     ns = _exact_nanoseconds(value)
-    if abs(ns) > 2 ** 63 - 1:
+    if ns < _MIN_GO_DURATION_NS or ns > _MAX_GO_DURATION_NS:
         raise ValueError("Duration out of range: {}".format(value))
 
     micros, remainder = divmod(abs(ns), 1_000)
