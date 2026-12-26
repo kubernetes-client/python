@@ -86,6 +86,7 @@ setup(
               'kubernetes.aio.client.models',
               'kubernetes.aio.config',
               'kubernetes.aio.dynamic',
+              'kubernetes.aio.informer',
               'kubernetes.aio.leaderelection',
               'kubernetes.aio.leaderelection.resourcelock',
               'kubernetes.aio.stream',

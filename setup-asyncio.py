@@ -54,6 +54,7 @@ setup(
         'kubernetes.aio.client.api',
         'kubernetes.aio.client.models',
         'kubernetes.aio.dynamic',
+        'kubernetes.aio.informer',
         'kubernetes.aio.stream',
         'kubernetes.aio.utils',
         'kubernetes.aio.watch'],
