@@ -1980,6 +1980,25 @@ class TestKubeConfigMerger(BaseTestCase):
         self.assertEqual(BEARER_TOKEN_FORMAT % TEST_DATA_BASE64,
                          client.configuration.api_key['BearerToken'])
 
+    def test_load_and_save_non_ascii_config(self):
+        # kubectl writes UTF-8, whatever the locale encoding is.
+        name = '\u6771\u4eac'
+        kubeconfig = self._create_temp_file(
+            'current-context: %s\n'
+            'clusters: [{name: default, cluster: {server: "%s"}}]\n'
+            'users: [{name: user, user: {token: old}}]\n'
+            'contexts: [{name: %s, context: {cluster: default, user: user}}]\n'
+            % (name, TEST_HOST, name))
+        kconf = KubeConfigMerger(kubeconfig)
+        kconf.config['users'].get_with_name('user')['user'].value['token'] = 'new'
+        kconf.save_changes()
+
+        kconf = KubeConfigMerger(kubeconfig)
+        self.assertEqual(name, kconf.config['current-context'])
+        self.assertEqual(name, kconf.config['contexts'].get_with_name(name)['name'])
+        self.assertEqual(
+            'new', kconf.config['users'].get_with_name('user')['user']['token'])
+
     def test_save_changes(self):
         kubeconfigs = self._create_multi_config(self.TEST_KUBE_CONFIG_SET1)
 

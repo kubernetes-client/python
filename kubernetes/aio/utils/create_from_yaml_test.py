@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import importlib
+import os
+import tempfile
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -68,6 +70,18 @@ class CreateFromYamlTest(IsolatedAsyncioTestCase):
 
         # returned values
         self.assertEqual(created, [['mock-value']])
+
+    async def test_manifest_is_read_as_utf8(self):
+        with tempfile.TemporaryDirectory() as yaml_dir:
+            yaml_file = os.path.join(yaml_dir, 'configmap.yaml')
+            with open(yaml_file, 'w', encoding='utf-8') as f:
+                f.write('apiVersion: v1\nkind: ConfigMap\n'
+                        'metadata: {name: x}\ndata: {greeting: caf\u00e9}\n')
+            with patch.object(
+                    create_from_yaml_module, 'create_from_yaml_single_item') as create:
+                await create_from_yaml(None, yaml_file)
+        self.assertEqual(
+            {'greeting': 'caf\u00e9'}, create.await_args.args[1]['data'])
 
     async def test_create_from_dict(self):
         api_client = ApiClient()

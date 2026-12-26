@@ -189,7 +189,7 @@ def create_from_yaml(
     if yaml_objects is not None:
         return create_with(yaml_objects)
     elif yaml_file:
-        with open(os.path.abspath(yaml_file)) as f:
+        with open(os.path.abspath(yaml_file), encoding='utf-8') as f:
             yml_document_all = yaml.load_all(f, Loader=Loader)
             return create_with(yml_document_all, apply)
     else:
