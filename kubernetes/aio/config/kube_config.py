@@ -466,16 +466,16 @@ class KubeConfigLoader(object):
             if key in self.__dict__:
                 setattr(client_configuration, key, getattr(self, key))
 
-    async def load_and_set(self, client_configuration):
+    async def load_and_set(self, client_configuration: Configuration) -> None:
         await self._load_authentication()
         self._load_cluster_info()
         self._set_config(client_configuration)
 
-    def list_contexts(self):
+    def list_contexts(self) -> list[dict[str, Any]]:
         return [context.value for context in self._config['contexts']]
 
     @property
-    def current_context(self):
+    def current_context(self) -> dict[str, Any]:
         return self._current_context.value
 
 
@@ -484,23 +484,24 @@ class ConfigNode(object):
     message in case of missing keys. The assumption is all access keys are
     present in a well-formed kube-config."""
 
-    def __init__(self, name, value, path=None):
+    def __init__(self, name: str, value: Any, path: str | None = None) -> None:
         self.name = name
         self.value = value
         self.path = path
 
-    def __contains__(self, key):
+    def __contains__(self, key: Any) -> bool:
         return key in self.value
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.value)
 
-    def safe_get(self, key):
+    def safe_get(self, key: Any) -> Any:
         if (isinstance(self.value, list) and isinstance(key, int) or
                 (self.value and key in self.value)):
             return self.value[key]
+        return None
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: Any) -> Any:
         v = self.safe_get(key)
         if v is None:
             raise ConfigException(
@@ -511,7 +512,16 @@ class ConfigNode(object):
         else:
             return v
 
-    def get_with_name(self, name, safe=False):
+    @overload
+    def get_with_name(self, name: str, safe: Literal[False] = False) -> ConfigNode: ...
+
+    @overload
+    def get_with_name(self, name: str, safe: Literal[True]) -> ConfigNode | None: ...
+
+    @overload
+    def get_with_name(self, name: str, safe: bool = False) -> ConfigNode | None: ...
+
+    def get_with_name(self, name: str, safe: bool = False) -> ConfigNode | None:
         if not isinstance(self.value, list):
             raise ConfigException(
                 'Invalid kube-config file. Expected %s to be a list'
@@ -555,10 +565,10 @@ class KubeConfigMerger:
     state of dicts with).
     """
 
-    def __init__(self, paths):
-        self.paths = []
-        self.config_files = {}
-        self.config_merged = None
+    def __init__(self, paths: str) -> None:
+        self.paths: list[str] = []
+        self.config_files: dict[str, Any] = {}
+        self.config_merged: ConfigNode | None = None
 
         file_loaded = False
         for path in paths.split(ENV_KUBECONFIG_PATH_SEPARATOR):
@@ -573,10 +583,10 @@ class KubeConfigMerger:
             logger.warning('Config not found: %s', paths)
 
     @property
-    def config(self):
+    def config(self) -> ConfigNode | None:
         return self.config_merged
 
-    def load_config(self, path):
+    def load_config(self, path: str) -> None:
         with open(path) as f:
             config = yaml.safe_load(f)
 
@@ -594,7 +604,8 @@ class KubeConfigMerger:
 
         self.config_files[path] = config
 
-    def _merge(self, item, add_cfg, path):
+    def _merge(self, item: str, add_cfg: list[dict[str, Any]], path: str) -> None:
+        assert self.config_merged is not None
         for new_item in add_cfg:
             for exists in self.config_merged.value[item]:
                 if exists['name'] == new_item['name']:
@@ -603,24 +614,24 @@ class KubeConfigMerger:
                 self.config_merged.value[item].append(ConfigNode(
                     '{}/{}'.format(path, new_item), new_item, path))
 
-    def save_changes(self):
+    def save_changes(self) -> None:
         for path in self.paths:
             if self.config_saved[path] != self.config_files[path]:
                 self.save_config(path)
         self.config_saved = copy.deepcopy(self.config_files)
 
-    def save_config(self, path):
+    def save_config(self, path: str) -> None:
         with open(path, 'w') as f:
             yaml.safe_dump(self.config_files[path], f,
                            default_flow_style=False)
 
 
 def _get_kube_config_loader_for_yaml_file(
-        filename, persist_config=False, **kwargs):
+        filename: str, persist_config: bool = False, **kwargs: Any) -> KubeConfigLoader:
 
     kcfg = KubeConfigMerger(filename)
     if persist_config and 'config_persister' not in kwargs:
-        kwargs['config_persister'] = kcfg.save_changes()
+        kwargs['config_persister'] = kcfg.save_changes()  # type: ignore[func-returns-value]
 
     return KubeConfigLoader(
         config_dict=kcfg.config,
@@ -732,7 +743,7 @@ async def refresh_token(
             await asyncio.sleep(interval)
             await loader.load_gcp_token()
             client_configuration.api_key['BearerToken'] = loader.token
-    elif 'exec' in loader._user:
+    elif loader._user is not None and 'exec' in loader._user:
         while 1:
             await asyncio.sleep(interval)
             await loader.load_from_exec_plugin()
