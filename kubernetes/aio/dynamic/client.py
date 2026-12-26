@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import copy
 from collections.abc import AsyncIterator, Callable, Generator
 from typing import Any, Protocol, TypeVar, cast
 
@@ -280,7 +281,8 @@ class DynamicClient:
             path = '/' + path
 
         path_params = params.get('path_params', {})
-        query_params = params.get('query_params', [])
+        # Entries are added to both below, so don't change the caller's objects.
+        query_params = copy.copy(params.get('query_params', []))
         if params.get('pretty') is not None:
             query_params.append(('pretty', params['pretty']))
         if params.get('_continue') is not None:
@@ -312,7 +314,7 @@ class DynamicClient:
         if params.get('force_conflicts') is not None:
             query_params.append(('force', params['force_conflicts']))
 
-        header_params = params.get('header_params', {})
+        header_params = copy.copy(params.get('header_params', {}))
         form_params: list[Any] = []
         local_var_files: dict[str, Any] = {}
 
