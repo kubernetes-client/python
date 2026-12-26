@@ -13,6 +13,7 @@
 # limitations under the License.
 
 from __future__ import annotations
+
 import asyncio
 import atexit
 import base64
@@ -52,7 +53,7 @@ def _cleanup_temp_files() -> None:
             os.remove(temp_file)
         except OSError:
             pass
-    _temp_files: dict[str, str] = {}
+    _temp_files = {}
 
 
 def _create_temp_file_with_content(
@@ -104,7 +105,6 @@ class FileOrData(object):
         self._file: str | None = None
         self._data: Any = None
         self._base64_file_content = base64_file_content
-        self._file_base_path = file_base_path
         self._temp_file_path = temp_file_path
         if temp_file_path:
             os.makedirs(name=temp_file_path, exist_ok=True)
