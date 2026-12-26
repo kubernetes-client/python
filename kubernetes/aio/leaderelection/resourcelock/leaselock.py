@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 from kubernetes.aio import client
 from kubernetes.aio.client.api_client import ApiClient
-from kubernetes.aio.client.rest import ApiException
+from kubernetes.aio.client.exceptions import ApiException
 from kubernetes.aio.leaderelection.leaderelectionrecord import (
     LeaderElectionRecord,
 )
@@ -27,7 +27,9 @@ logger = logging.getLogger(__name__)
 
 
 class LeaseLock(BaseLock):
-    def __init__(self, name: str, namespace: str, identity: str, api_client: ApiClient):
+    def __init__(
+        self, name: str, namespace: str, identity: str, api_client: ApiClient
+    ) -> None:
         """
         :param name: name of the lock
         :param namespace: namespace
@@ -106,7 +108,7 @@ class LeaseLock(BaseLock):
         self,
         leader_election_record: LeaderElectionRecord,
         current_spec: client.V1LeaseSpec | None = None,
-    ):
+    ) -> client.V1LeaseSpec:
         # existing or new lease?
         spec = current_spec if current_spec else client.V1LeaseSpec()
 
@@ -117,17 +119,23 @@ class LeaseLock(BaseLock):
         assert leader_election_record.lease_duration
         spec.lease_duration_seconds = int(leader_election_record.lease_duration)
 
-        acquire_time = self.time_str_to_iso(leader_election_record.acquire_time)
-        if acquire_time:
-            spec.acquire_time = acquire_time
+        if leader_election_record.acquire_time is not None:
+            acquire_time = self.time_str_to_iso(
+                leader_election_record.acquire_time
+            )
+            if acquire_time:
+                spec.acquire_time = self._parse_iso_datetime(acquire_time)
 
-        renew_time = self.time_str_to_iso(leader_election_record.renew_time)
-        if renew_time:
-            spec.renew_time = renew_time
+        if leader_election_record.renew_time is not None:
+            renew_time = self.time_str_to_iso(
+                leader_election_record.renew_time
+            )
+            if renew_time:
+                spec.renew_time = self._parse_iso_datetime(renew_time)
 
         return spec
 
-    def election_record(self, lease: client.V1Lease):
+    def election_record(self, lease: client.V1Lease) -> LeaderElectionRecord:
         """
         Get leader election record from Lease spec.
         """
@@ -154,7 +162,7 @@ class LeaseLock(BaseLock):
         return leader_election_record
 
     # The election record holds naive local time, the Lease holds UTC.
-    def time_str_to_iso(self, str_time) -> str | None:
+    def time_str_to_iso(self, str_time: str) -> str | None:
         # str(datetime) omits the microseconds when they are exactly zero
         formats = [
             "%Y-%m-%d %H:%M:%S.%f%z",
@@ -173,3 +181,9 @@ class LeaseLock(BaseLock):
 
     def time_from_utc(self, value: datetime) -> str:
         return str(value.astimezone().replace(tzinfo=None))
+
+    @staticmethod
+    def _parse_iso_datetime(value: str) -> datetime:
+        if value.endswith("Z"):
+            value = value[:-1] + "+00:00"
+        return datetime.fromisoformat(value)
