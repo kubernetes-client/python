@@ -57,6 +57,36 @@ class LeaseLockTest(IsolatedAsyncioTestCase):
         self.assertEqual("candidate", body["spec"]["holderIdentity"])
         self.assertEqual(17, body["spec"]["leaseDurationSeconds"])
 
+    def test_update_lease_skips_none_or_unparseable_times(self):
+        lock, _ = make_lock()
+        record = LeaderElectionRecord("candidate", "17", None, "")
+
+        spec = lock.update_lease(record)
+
+        self.assertEqual("candidate", spec.holder_identity)
+        self.assertEqual(17, spec.lease_duration_seconds)
+        self.assertIsNone(spec.acquire_time)
+        self.assertIsNone(spec.renew_time)
+
+    def test_update_lease_accepts_z_suffix_from_time_str_to_iso(self):
+        lock, _ = make_lock()
+        record = LeaderElectionRecord(
+            "candidate",
+            "17",
+            "2026-08-29 01:02:03.456789",
+            "2026-08-29 01:02:03.456789",
+        )
+        with patch.object(
+            lock, "time_str_to_iso", return_value="2026-08-28T19:32:03.456789Z"
+        ):
+            spec = lock.update_lease(record)
+
+        expected = datetime(
+            2026, 8, 28, 19, 32, 3, 456789, tzinfo=timezone.utc
+        )
+        self.assertEqual(expected, spec.acquire_time)
+        self.assertEqual(expected, spec.renew_time)
+
 
 @skipUnless(hasattr(time, "tzset"), "requires tzset")
 class LeaseLockTimeZoneTest(IsolatedAsyncioTestCase):
