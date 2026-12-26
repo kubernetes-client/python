@@ -1,0 +1,72 @@
+diff --git a/kubernetes/aio/client/configuration.py b/kubernetes/aio/client/configuration.py
+--- a/kubernetes/aio/client/configuration.py
++++ b/kubernetes/aio/client/configuration.py
+@@ -388,6 +388,15 @@ conf = client.Configuration(
+         self.socket_options = socket_options
+         """Options to pass down to the underlying urllib3 socket
+         """
++        self.keep_alive = False
++        """Enable TCP keepalive on the underlying aiohttp sockets
++
++           Long lived requests such as watches are otherwise dropped
++           silently by an idle proxy or load balancer. When enabled, the
++           client asks the kernel for the same keepalive timings client-go
++           uses. Ignored if ``socket_options`` is set, which takes
++           precedence.
++        """
+ 
+         self.datetime_format = datetime_format
+         """datetime format
+diff --git a/kubernetes/aio/client/rest.py b/kubernetes/aio/client/rest.py
+--- a/kubernetes/aio/client/rest.py
++++ b/kubernetes/aio/client/rest.py
+@@ -18,6 +18,8 @@ import re
+ import ssl
+ from typing import Any, Dict, Optional, Union
+ 
++import socket
++
+ import aiohttp
+ import aiohttp_retry
+ from multidict import CIMultiDict
+@@ -28,9 +30,26 @@ from kubernetes.aio.utils.retry import (
+     retry_after_backoff,
+ )
+ from kubernetes.aio.client.exceptions import ApiException, ApiValueError
++from kubernetes.utils.keepalive import tcp_keepalive_socket_options
+ 
+ RESTResponseType = aiohttp.ClientResponse
+ 
++
++def _socket_factory(socket_options):
++    """Return a socket factory that applies ``socket_options`` to every new socket.
++
++    aiohttp does not accept socket options directly; it accepts a factory that
++    creates the socket, which is where the options have to be set.
++    """
++    def create(addr_info):
++        family, type_, proto = addr_info[0], addr_info[1], addr_info[2]
++        sock = socket.socket(family=family, type=type_, proto=proto)
++        for level, optname, value in socket_options:
++            sock.setsockopt(level, optname, value)
++        return sock
++
++    return create
++
+ ALLOW_RETRY_METHODS = frozenset({'DELETE', 'GET', 'HEAD', 'OPTIONS', 'PUT', 'TRACE'})
+ 
+ class RESTResponse(io.IOBase):
+@@ -126,6 +145,13 @@ class RESTClientObject:
+         limit_per_host = getattr(self.configuration, "tcp_connector_limit_per_host", None)
+         if limit_per_host is not None:
+             kwargs["limit_per_host"] = limit_per_host
++        socket_options = getattr(self.configuration, "socket_options", None)
++        if socket_options is None and getattr(self.configuration, "keep_alive", False):
++            socket_options = tcp_keepalive_socket_options()
++        if socket_options is not None:
++            # aiohttp has no socket_options argument, so the options are applied
++            # through the socket factory it hands to the connection attempt.
++            kwargs["socket_factory"] = _socket_factory(socket_options)
+         return aiohttp.TCPConnector(**kwargs)
+ 
+     def _create_pool_manager(self) -> aiohttp.ClientSession:

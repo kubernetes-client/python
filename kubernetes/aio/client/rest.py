@@ -18,6 +18,8 @@ import re
 import ssl
 from typing import TYPE_CHECKING, Any, Dict, Optional, Union
 
+import socket
+
 import aiohttp
 from multidict import CIMultiDict
 
@@ -27,11 +29,28 @@ from kubernetes.aio.utils.retry import (
     retry_after_backoff,
 )
 from kubernetes.aio.client.exceptions import ApiException, ApiValueError
+from kubernetes.utils.keepalive import tcp_keepalive_socket_options
 
 if TYPE_CHECKING:
     import aiohttp_retry
 
 RESTResponseType = aiohttp.ClientResponse
+
+
+def _socket_factory(socket_options):
+    """Return a socket factory that applies ``socket_options`` to every new socket.
+
+    aiohttp does not accept socket options directly; it accepts a factory that
+    creates the socket, which is where the options have to be set.
+    """
+    def create(addr_info):
+        family, type_, proto = addr_info[0], addr_info[1], addr_info[2]
+        sock = socket.socket(family=family, type=type_, proto=proto)
+        for level, optname, value in socket_options:
+            sock.setsockopt(level, optname, value)
+        return sock
+
+    return create
 
 ALLOW_RETRY_METHODS = frozenset({'DELETE', 'GET', 'HEAD', 'OPTIONS', 'PUT', 'TRACE'})
 
@@ -136,6 +155,13 @@ class RESTClientObject:
         limit_per_host = getattr(self.configuration, "tcp_connector_limit_per_host", None)
         if limit_per_host is not None:
             kwargs["limit_per_host"] = limit_per_host
+        socket_options = getattr(self.configuration, "socket_options", None)
+        if socket_options is None and getattr(self.configuration, "keep_alive", False):
+            socket_options = tcp_keepalive_socket_options()
+        if socket_options is not None:
+            # aiohttp has no socket_options argument, so the options are applied
+            # through the socket factory it hands to the connection attempt.
+            kwargs["socket_factory"] = _socket_factory(socket_options)
         return aiohttp.TCPConnector(**kwargs)
 
     def _create_pool_manager(self) -> aiohttp.ClientSession:
