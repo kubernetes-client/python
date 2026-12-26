@@ -159,7 +159,9 @@ def create_from_yaml(
         instances for each object that failed to create.
     """
 
-    def create_with(objects, apply=apply):
+    def create_with(
+        objects: Iterable[dict[str, Any] | None], apply: bool = apply
+    ) -> list[list[Any]]:
         failures = []
         k8s_objects = []
         for yml_document in objects:

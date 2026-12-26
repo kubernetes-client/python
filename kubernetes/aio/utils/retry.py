@@ -49,7 +49,7 @@ async def on_error(
 
     steps = backoff.steps
     duration = backoff.duration
-    last_error = None
+    last_error: Exception | None = None
     while steps > 0:
         try:
             return await fn()
@@ -65,7 +65,9 @@ async def on_error(
                 steps, duration, backoff, random_func)
             await sleep_func(delay)
 
-    raise last_error
+    if last_error is not None:
+        raise last_error
+    raise ValueError("steps must be at least 1")
 
 
 async def retry_on_conflict(
@@ -91,7 +93,7 @@ async def on_retry_after_error(
 
     steps = backoff.steps
     duration = backoff.duration
-    last_error = None
+    last_error: Exception | None = None
     while steps > 0:
         try:
             return await fn()
@@ -110,4 +112,6 @@ async def on_retry_after_error(
                 delay = retry_after
             await sleep_func(delay)
 
-    raise last_error
+    if last_error is not None:
+        raise last_error
+    raise ValueError("steps must be at least 1")

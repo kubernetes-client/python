@@ -53,7 +53,7 @@ def on_error(
 
     steps = backoff.steps
     duration = backoff.duration
-    last_error = None
+    last_error: Exception | None = None
     while steps > 0:
         try:
             return fn()
@@ -69,7 +69,9 @@ def on_error(
                 steps, duration, backoff, random_func)
             sleep_func(delay)
 
-    raise last_error
+    if last_error is not None:
+        raise last_error
+    raise ValueError("steps must be at least 1")
 
 
 def retry_on_conflict(
@@ -106,7 +108,7 @@ def on_retry_after_error(
 
     steps = backoff.steps
     duration = backoff.duration
-    last_error = None
+    last_error: Exception | None = None
     while steps > 0:
         try:
             return fn()
@@ -125,4 +127,6 @@ def on_retry_after_error(
                 delay = retry_after
             sleep_func(delay)
 
-    raise last_error
+    if last_error is not None:
+        raise last_error
+    raise ValueError("steps must be at least 1")
