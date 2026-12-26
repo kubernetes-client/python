@@ -236,5 +236,51 @@ class ExecProviderTest(unittest.TestCase):
         self.assertEqual(obj["spec"]["cluster"]["config"]["namespace"], "myproject")
         self.assertEqual(obj["spec"]["cluster"]["config"]["name"], "mycluster")
 
+    def _input_with_interactive_mode(self, mode):
+        return ConfigNode('test', {
+            'command': 'aws-iam-authenticator',
+            'args': ['token', '-i', 'dummy'],
+            'apiVersion': 'client.authentication.k8s.io/v1beta1',
+            'interactiveMode': mode,
+            'env': None
+        })
+
+    @mock.patch('subprocess.Popen')
+    def test_interactive_mode_never_in_terminal(self, mock):
+        instance = mock.return_value
+        instance.wait.return_value = 0
+        instance.communicate.return_value = (self.output_ok, '')
+        with mock_tty_stdout():
+            ep = ExecProvider(self._input_with_interactive_mode('Never'), None)
+            ep.run()
+        obj = json.loads(mock.call_args.kwargs['env']['KUBERNETES_EXEC_INFO'])
+        self.assertFalse(obj['spec']['interactive'])
+        self.assertIsNone(mock.call_args.kwargs['stdin'])
+
+    @mock.patch('subprocess.Popen')
+    def test_interactive_mode_if_available_in_terminal(self, mock):
+        instance = mock.return_value
+        instance.wait.return_value = 0
+        instance.communicate.return_value = (self.output_ok, '')
+        with mock_tty_stdout():
+            ep = ExecProvider(
+                self._input_with_interactive_mode('IfAvailable'), None)
+            ep.run()
+        obj = json.loads(mock.call_args.kwargs['env']['KUBERNETES_EXEC_INFO'])
+        self.assertTrue(obj['spec']['interactive'])
+
+    @mock.patch('subprocess.Popen')
+    def test_interactive_mode_always_without_terminal(self, mock):
+        stdout = mock_tty_stdout()
+        with stdout as fake_stdout:
+            fake_stdout.isatty.return_value = False
+            with self.assertRaises(ConfigException) as context:
+                ExecProvider(
+                    self._input_with_interactive_mode('Always'), None).run()
+        self.assertIn('interactiveMode is Always',
+                      context.exception.args[0])
+        mock.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

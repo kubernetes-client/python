@@ -65,6 +65,9 @@ class ExecProvider:
         else:
             self.cluster = None
         self.cwd: str | None = cwd or None
+        # client-go defaults a missing interactiveMode to IfAvailable.
+        self.interactive_mode: str = (
+            exec_config.safe_get('interactiveMode') or 'IfAvailable')
     
     @property
     def shell(self) -> bool:
@@ -76,7 +79,13 @@ class ExecProvider:
         return sys.platform in ("win32", "cygwin")
 
     def run(self, previous_response: dict[str, Any] | None = None) -> dict[str, Any]:
-        is_interactive = hasattr(sys.stdout, 'isatty') and sys.stdout.isatty()
+        has_terminal = hasattr(sys.stdout, 'isatty') and sys.stdout.isatty()
+        # Same rules as client-go: Never keeps the plugin away from the
+        # terminal, and Always fails when there is no terminal to use.
+        if self.interactive_mode == 'Always' and not has_terminal:
+            raise ConfigException(
+                'exec: interactiveMode is Always but there is no terminal')
+        is_interactive = has_terminal and self.interactive_mode != 'Never'
         kubernetes_exec_info: dict[str, Any] = {
             'apiVersion': self.api_version,
             'kind': 'ExecCredential',
