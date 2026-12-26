@@ -65,10 +65,14 @@ There are two inputs available in the client, that could be used to set connecti
   
   `urllib3.exceptions.ReadTimeoutError: HTTPSConnectionPool(host='localhost', port=6443): Read timed out.`
   
-- In case, if the `_request_timeout` value is not set, then the default value is **`None`** & socket will have no timeout.
+- In case, if neither the `_request_timeout` value nor `Configuration.request_timeout` (see below) is set, then the default value is **`None`** & the synchronous client's socket will have no timeout (the asyncio client falls back to a 5-minute total timeout).
 
   ***Refer:***
   - *[https://docs.python.org/3/library/socket.html#socket.getdefaulttimeout](https://docs.python.org/3/library/socket.html#socket.getdefaulttimeout)*
+
+- To set a default for every HTTP API call made with a client, set `request_timeout` on the `Configuration` used to create the `ApiClient`, for eg. ~ `configuration.request_timeout = (3, 60)` (3-second connect, 60-second read timeout). It accepts the same values as `_request_timeout`, applies to synchronous and asyncio clients, and a `_request_timeout` passed to a call takes precedence.
+
+  Like `_request_timeout`, the default also applies to watches and `follow=True` log streams. With the asyncio client a single number is an aiohttp total timeout, so it also ends a stream that is still receiving data; with the synchronous client it becomes urllib3's `Timeout(total=...)`, which can also fail a stream that goes quiet. For long-running streams use a `(connect, read)` pair (synchronous: urllib3 `connect`/`read`; asyncio: aiohttp `connect`/`sock_read`) whose read timeout is longer than the longest expected gap between events, or pass a per-call `_request_timeout`, which takes precedence whenever it is not `None`. WebSocket exec, attach and port-forward streams (`kubernetes.stream` and `kubernetes.aio.stream`) do not use this setting.
 
 - It is recommended to set this timeout value to a lower number (for eg. ~ maybe 60 seconds).
 
