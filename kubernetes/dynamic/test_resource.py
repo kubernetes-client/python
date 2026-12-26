@@ -12,9 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import copy
+import pickle
+import threading
 import unittest
 
-from kubernetes.dynamic.resource import ResourceField
+from kubernetes.dynamic.resource import ResourceField, ResourceInstance
 
 
 class TestResourceFieldEquality(unittest.TestCase):
@@ -29,6 +32,53 @@ class TestResourceFieldEquality(unittest.TestCase):
             self.assertTrue(field != other)
         self.assertIn(field, [None, field])
         self.assertNotIn(field, [None, 'web'])
+
+
+class TestResourceCopy(unittest.TestCase):
+
+    def setUp(self):
+        # Like a real client, a lock can't be copied or pickled.
+        self.client = threading.Lock()
+        self.pod = ResourceInstance(self.client, {
+            'apiVersion': 'v1',
+            'kind': 'Pod',
+            'metadata': {'name': 'web', 'labels': {'app': 'web'}},
+            'spec': {'containers': [{'name': 'nginx'}]},
+        })
+
+    def test_deepcopy_instance(self):
+        original = self.pod.to_dict()
+        copied = copy.deepcopy(self.pod)
+
+        self.assertIsInstance(copied, ResourceInstance)
+        self.assertEqual(copied.to_dict(), original)
+        self.assertIs(copied.client, self.client)
+
+        copied.metadata.labels.app = 'other'
+        copied.spec.containers[0].name = 'other'
+        self.assertEqual(self.pod.to_dict(), original)
+
+    def test_deepcopy_keeps_shared_references(self):
+        first, second = copy.deepcopy([self.pod, self.pod])
+        self.assertIs(first, second)
+
+    def test_copy_field(self):
+        for name, duplicate in (
+                ('copy', copy.copy),
+                ('deepcopy', copy.deepcopy),
+                ('pickle', lambda field: pickle.loads(pickle.dumps(field)))):
+            with self.subTest(name):
+                copied = duplicate(self.pod.metadata)
+                self.assertIsInstance(copied, ResourceField)
+                self.assertEqual(copied, self.pod.metadata)
+                copied.name = 'other'
+                self.assertEqual(self.pod.metadata.name, 'web')
+
+    def test_missing_attributes(self):
+        # A missing field is None, but a missing special method is an error.
+        self.assertIsNone(self.pod.metadata.missing)
+        with self.assertRaises(AttributeError):
+            self.pod.metadata.__missing__
 
 
 if __name__ == '__main__':
