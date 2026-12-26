@@ -16,6 +16,8 @@ import copy
 from collections.abc import AsyncIterator, Callable, Generator
 from typing import Any, Protocol, TypeVar, cast
 
+from typing_extensions import Self
+
 from kubernetes.aio import watch
 from kubernetes.aio.client.api_client import ApiClient
 from kubernetes.aio.client.exceptions import ApiException
@@ -94,14 +96,14 @@ class DynamicClient:
         self.discoverer = discoverer or LazyDiscoverer
         self.__discoverer: Discoverer
 
-    def __await__(self) -> Generator[Any, None, "DynamicClient"]:
-        async def closure() -> "DynamicClient":
+    def __await__(self) -> Generator[Any, None, Self]:
+        async def closure() -> Self:
             self.__discoverer = await self.discoverer(self, self.cache_file)
             return self
 
         return closure().__await__()
 
-    async def __aenter__(self) -> "DynamicClient":
+    async def __aenter__(self) -> Self:
         self.__discoverer = await self.discoverer(self, self.cache_file)
         return self
 
