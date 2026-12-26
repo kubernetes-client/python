@@ -53,9 +53,7 @@ class WsResponse(RESTResponse):
         self,
         status: int,
         data: bytes,
-        response: AbstractAsyncContextManager[
-            ClientWebSocketResponse[Any]
-        ] | None = None,
+        response: AbstractAsyncContextManager[ClientWebSocketResponse] | None = None,
     ) -> None:
         self.status = status
         self.data = cast(Any, data)
@@ -134,7 +132,7 @@ class WsApiClient(ApiClient):
             200,
             b'',
             response=cast(
-                'AbstractAsyncContextManager[ClientWebSocketResponse[Any]]',
+                'AbstractAsyncContextManager[ClientWebSocketResponse]',
                 response,
             ),
         )
@@ -161,9 +159,10 @@ class WsApiClient(ApiClient):
         headers: dict[str, str] | None = None,
         post_params: list[tuple[str, Any]] | None = None,
         body: Any = None,
-        _preload_content: Literal[False] = False,
+        *,
+        _preload_content: Literal[False],
         _request_timeout: RequestTimeout = None,
-    ) -> AbstractAsyncContextManager[ClientWebSocketResponse[Any]]: ...
+    ) -> AbstractAsyncContextManager[ClientWebSocketResponse]: ...
 
     @overload
     async def request(
@@ -176,9 +175,7 @@ class WsApiClient(ApiClient):
         body: Any = None,
         _preload_content: bool = True,
         _request_timeout: RequestTimeout = None,
-    ) -> WsResponse | AbstractAsyncContextManager[
-        ClientWebSocketResponse[Any]
-    ]: ...
+    ) -> WsResponse | AbstractAsyncContextManager[ClientWebSocketResponse]: ...
 
     async def request(
         self,
@@ -190,9 +187,7 @@ class WsApiClient(ApiClient):
         body: Any = None,
         _preload_content: bool = True,
         _request_timeout: RequestTimeout = None,
-    ) -> WsResponse | AbstractAsyncContextManager[
-        ClientWebSocketResponse[Any]
-    ]:
+    ) -> WsResponse | AbstractAsyncContextManager[ClientWebSocketResponse]:
 
         # Expand command parameter list to indivitual command params
         if query_params:
@@ -279,7 +274,12 @@ class WsApiClient(ApiClient):
 
         else:
 
-            return pool_manager.ws_connect(
-                url, headers=headers, protocols=protocols,
-                heartbeat=self.heartbeat,
+            # ws_connect defaults to decoding text on aiohttp versions with
+            # a generic ClientWebSocketResponse.
+            return cast(
+                'AbstractAsyncContextManager[ClientWebSocketResponse]',
+                pool_manager.ws_connect(
+                    url, headers=headers, protocols=protocols,
+                    heartbeat=self.heartbeat,
+                ),
             )
