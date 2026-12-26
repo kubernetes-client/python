@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from __future__ import annotations
 import asyncio
 import atexit
 import base64
@@ -23,7 +24,8 @@ import os
 import pathlib
 import platform
 import tempfile
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, overload
 
 import yaml
 
@@ -39,21 +41,24 @@ EXPIRY_SKEW_PREVENTION_DELAY = datetime.timedelta(minutes=5)
 KUBE_CONFIG_DEFAULT_LOCATION = os.environ.get('KUBECONFIG', (pathlib.Path.home() / '.kube/config').as_posix())
 ENV_KUBECONFIG_PATH_SEPARATOR = ';' if platform.system() == 'Windows' else ':'
 PROVIDER_TYPE_OIDC = 'oidc'
-_temp_files = {}
+_temp_files: dict[str, str] = {}
 logger = logging.getLogger(__name__)
 
 
-def _cleanup_temp_files():
+def _cleanup_temp_files() -> None:
     global _temp_files
     for temp_file in _temp_files.values():
         try:
             os.remove(temp_file)
         except OSError:
             pass
-    _temp_files = {}
+    _temp_files: dict[str, str] = {}
 
 
-def _create_temp_file_with_content(content, temp_file_path=None, force_recreate=False):
+def _create_temp_file_with_content(
+        content: str | bytes,
+        temp_file_path: str | os.PathLike[str] | None = None,
+        force_recreate: bool = False) -> str:
     if len(_temp_files) == 0:
         atexit.register(_cleanup_temp_files)
 
@@ -68,12 +73,12 @@ def _create_temp_file_with_content(content, temp_file_path=None, force_recreate=
     fd, name = tempfile.mkstemp(dir=temp_file_path)
     os.close(fd)
     _temp_files[content_key] = name
-    with open(name, 'wb') as fd:
-        fd.write(content.encode() if isinstance(content, str) else content)
+    with open(name, 'wb') as f:
+        f.write(content.encode() if isinstance(content, str) else content)
     return name
 
 
-def _is_expired(expiry):
+def _is_expired(expiry: str | datetime.datetime) -> bool:
     return ((parse_rfc3339(expiry) - EXPIRY_SKEW_PREVENTION_DELAY)
             <= datetime.datetime.utcnow().replace(tzinfo=UTC))
 
@@ -88,27 +93,33 @@ class FileOrData(object):
      will assumed to be base64 and read as is. The default True value will
      result in base64 encode of the file content after read."""
 
-    def __init__(self, obj, file_key_name, data_key_name=None,
-                 file_base_path="", base64_file_content=True,
-                 temp_file_path=None):
-        if not data_key_name:
+    def __init__(self, obj: Mapping[str, Any] | ConfigNode | None,
+                 file_key_name: str | None,
+                 data_key_name: str | None = None,
+                 file_base_path: str = "",
+                 base64_file_content: bool = True,
+                 temp_file_path: str | os.PathLike[str] | None = None) -> None:
+        if not data_key_name and file_key_name is not None:
             data_key_name = file_key_name + "-data"
-        self._file = None
-        self._data = None
+        self._file: str | None = None
+        self._data: Any = None
         self._base64_file_content = base64_file_content
+        self._file_base_path = file_base_path
         self._temp_file_path = temp_file_path
         if temp_file_path:
             os.makedirs(name=temp_file_path, exist_ok=True)
-        if data_key_name in obj:
+        if not obj:
+            return
+        if data_key_name is not None and data_key_name in obj:
             self._data = obj[data_key_name]
-        elif file_key_name in obj:
+        elif file_key_name is not None and file_key_name in obj:
             self._file = os.path.normpath(
                 os.path.join(file_base_path, obj[file_key_name]))
 
-    def _create_temp_file_with_content(self, content):
+    def _create_temp_file_with_content(self, content: str | bytes) -> str:
         return _create_temp_file_with_content(content, self._temp_file_path)
 
-    def as_file(self):
+    def as_file(self) -> str | None:
         """If obj[%data_key_name] exists, return name of a file with base64
         decoded obj[%data_key_name] content otherwise obj[%file_key_name]."""
         use_data_if_no_file = not self._file and self._data
@@ -126,11 +137,10 @@ class FileOrData(object):
             raise ConfigException("File does not exists: %s" % self._file)
         return self._file
 
-    def as_data(self):
+    def as_data(self) -> Any:
         """If obj[%data_key_name] exists, Return obj[%data_key_name] otherwise
         base64 encoded string of obj[%file_key_name] file content."""
-        use_file_if_no_data = not self._data and self._file
-        if use_file_if_no_data:
+        if not self._data and self._file:
             with open(self._file) as f:
                 if self._base64_file_content:
                     self._data = bytes.decode(
@@ -141,32 +151,43 @@ class FileOrData(object):
 
 
 class KubeConfigLoader(object):
+    token: str
+    exec_plugin_expiry: datetime.datetime
+    host: str
+    ssl_ca_cert: str | None
+    cert_file: str | None
+    key_file: str | None
+    verify_ssl: bool
+    tls_server_name: str
+    proxy: str
 
-    def __init__(self, config_dict, active_context=None,
-                 get_google_credentials=None,
-                 config_base_path="",
-                 config_persister=None,
-                 temp_file_path=None):
+    def __init__(self, config_dict: ConfigNode | dict[str, Any] | None,
+                 active_context: str | None = None,
+                 get_google_credentials: Callable[[], Any] | None = None,
+                 config_base_path: str | None = "",
+                 config_persister: Callable[[Any], Any] | None = None,
+                 temp_file_path: str | os.PathLike[str] | None = None) -> None:
 
         if isinstance(config_dict, ConfigNode):
             self._config = config_dict
         else:
             self._config = ConfigNode('kube-config', config_dict)
 
-        self._current_context = None
-        self._user = None
-        self._cluster = None
-        self.provider = None
+        self._current_context: ConfigNode
+        self._user: ConfigNode | None = None
+        self._cluster: ConfigNode
+        self.provider: str | None = None
         self.set_active_context(active_context)
         self._config_base_path = config_base_path
         self._config_persister = config_persister
         self._temp_file_path = temp_file_path
+        self._get_google_credentials: Callable[[], Any] | None
         if get_google_credentials:
             self._get_google_credentials = get_google_credentials
         else:
             self._get_google_credentials = None
 
-    def set_active_context(self, context_name=None):
+    def set_active_context(self, context_name: str | None = None) -> None:
         if context_name is None:
             context_name = self._config['current-context']
         self._current_context = self._config['contexts'].get_with_name(
@@ -192,7 +213,7 @@ class KubeConfigLoader(object):
                      self._current_context['context'].safe_get('user'),
                      self.provider)
 
-    async def _load_authentication(self):
+    async def _load_authentication(self) -> None:
         """Read authentication from kube-config user section if exists.
 
         This function goes through various authentication methods in user
@@ -231,8 +252,9 @@ class KubeConfigLoader(object):
         logger.debug('Try to use username and password')
         self._load_user_pass_token()
 
-    async def load_gcp_token(self):
+    async def load_gcp_token(self) -> str:
 
+        assert self._user is not None
         if 'config' not in self._user['auth-provider']:
             self._user['auth-provider'].value['config'] = {}
 
@@ -256,7 +278,8 @@ class KubeConfigLoader(object):
         self.token = "Bearer %s" % config['access-token']
         return self.token
 
-    async def _load_oid_token(self):
+    async def _load_oid_token(self) -> str:
+        assert self._user is not None
         provider = self._user['auth-provider']
 
         if 'config' not in provider:
@@ -289,7 +312,7 @@ class KubeConfigLoader(object):
         self.token = 'Bearer {}'.format(provider['config']['id-token'])
         return self.token
 
-    async def _refresh_oidc(self, provider):
+    async def _refresh_oidc(self, provider: ConfigNode) -> None:
         if 'refresh-token' not in provider['config']:
             raise ConfigException('oidc: No valid id-token, and cannot refresh without refresh-token')
 
@@ -323,16 +346,17 @@ class KubeConfigLoader(object):
         if self._config_persister:
             self._config_persister(self._config.value)
 
-    def _retrieve_oidc_cacert(self, provider):
+    def _retrieve_oidc_cacert(self, provider: ConfigNode) -> bytes | None:
         if 'idp-certificate-authority-data' in provider['config']:
             return base64.b64decode(provider['config']['idp-certificate-authority-data'])
 
         return None
 
-    async def load_from_exec_plugin(self):
+    async def load_from_exec_plugin(self) -> bool | None:
         try:
             if hasattr(self, 'exec_plugin_expiry') and not _is_expired(self.exec_plugin_expiry):
                 return True
+            assert self._user is not None, 'user section is required'
             base_path = self._get_base_path(self._cluster.path)
             status = await ExecProvider(self._user['exec']).run()
             if 'token' in status:
@@ -364,8 +388,10 @@ class KubeConfigLoader(object):
             return True
         except Exception as e:
             logger.error(str(e))
+            return None
 
-    def _load_user_token(self):
+    def _load_user_token(self) -> bool | None:
+        assert self._user is not None
         base_path = self._get_base_path(self._user.path)
         token = FileOrData(
             self._user, 'tokenFile', 'token',
@@ -382,22 +408,25 @@ class KubeConfigLoader(object):
         if token:
             self.token = "Bearer %s" % token
             return True
+        return None
 
-    def _load_user_pass_token(self):
+    def _load_user_pass_token(self) -> bool | None:
+        assert self._user is not None
         if 'username' in self._user and 'password' in self._user:
             basic_auth = self._user['username'] + ':' + self._user['password']
             self.token = 'Basic ' + base64.b64encode(
                 basic_auth.encode()).decode('utf-8')
             return True
+        return None
 
-    def _get_base_path(self, config_path):
+    def _get_base_path(self, config_path: str | None) -> str:
         if self._config_base_path is not None:
             return self._config_base_path
         if config_path is not None:
             return os.path.abspath(os.path.dirname(config_path))
         return ""
 
-    def _load_cluster_info(self):
+    def _load_cluster_info(self) -> None:
         if 'server' in self._cluster:
             self.host = self._cluster['server'].rstrip('/')
             if self.host.startswith("https"):
@@ -425,7 +454,7 @@ class KubeConfigLoader(object):
         if 'proxy-url' in self._cluster:
             self.proxy = self._cluster['proxy-url']
 
-    def _set_config(self, client_configuration):
+    def _set_config(self, client_configuration: Configuration) -> None:
 
         if 'token' in self.__dict__:
             client_configuration.api_key['BearerToken'] = self.token
