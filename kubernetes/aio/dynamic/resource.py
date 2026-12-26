@@ -421,6 +421,9 @@ class ResourceField:
     def __getitem__(self, name: str) -> Any:
         return self.__dict__.get(name)
 
+    def __setitem__(self, name: str, value: Any) -> None:
+        self.__dict__[name] = value
+
     # Here resource.items will return items if available or resource.__dict__.items function if not
     # resource.get will call resource.__dict__.get after attempting resource.__dict__.get('get')
     def __getattr__(self, name: str) -> Any:

@@ -14,7 +14,7 @@
 
 import unittest
 
-from kubernetes.dynamic.resource import ResourceField
+from kubernetes.dynamic.resource import ResourceField, ResourceInstance
 
 
 class TestResourceFieldEquality(unittest.TestCase):
@@ -29,6 +29,31 @@ class TestResourceFieldEquality(unittest.TestCase):
             self.assertTrue(field != other)
         self.assertIn(field, [None, field])
         self.assertNotIn(field, [None, 'web'])
+
+
+class TestResourceAssignment(unittest.TestCase):
+
+    def test_set_field_by_key(self):
+        field = ResourceField({'app': 'web'})
+        field['tier'] = 'frontend'
+        self.assertEqual(field['tier'], 'frontend')
+        self.assertEqual(field.tier, 'frontend')
+
+    def test_set_instance_attribute_and_key(self):
+        instance = ResourceInstance(None, {
+            'apiVersion': 'v1', 'kind': 'ConfigMap',
+            'metadata': {'name': 'settings'},
+        })
+        instance.data = {'mode': 'fast'}
+        instance['immutable'] = True
+        self.assertEqual(instance.data, {'mode': 'fast'})
+        self.assertTrue(instance['immutable'])
+        self.assertEqual(instance.to_dict(), {
+            'apiVersion': 'v1', 'kind': 'ConfigMap',
+            'metadata': {'name': 'settings'},
+            'data': {'mode': 'fast'},
+            'immutable': True,
+        })
 
 
 if __name__ == '__main__':
