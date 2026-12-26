@@ -15,8 +15,9 @@
 import asyncio
 import unittest
 import uuid
+from unittest.mock import patch
 
-from kubernetes.aio.client import api_client
+from kubernetes.aio.client import Configuration, api_client
 from kubernetes.aio.dynamic import DynamicClient
 from kubernetes.aio.dynamic.exceptions import ResourceNotFoundError
 from kubernetes.aio.dynamic.resource import ResourceField, ResourceInstance
@@ -491,3 +492,32 @@ class TestDynamicClientSerialization(unittest.IsolatedAsyncioTestCase):
             client = await DynamicClient(apic)
             serialized = client.serialize_body(res)
         self.assertDictEqual(serialized, res.to_dict())
+
+
+class TestDynamicClientRequest(unittest.IsolatedAsyncioTestCase):
+
+    async def test_request_keeps_the_callers_params(self):
+        dynamic = DynamicClient.__new__(DynamicClient)
+        query_params = [('limit', 2)]
+        header_params = {'Impersonate-User': 'jane'}
+
+        async with api_client.ApiClient(configuration=Configuration(host='http://localhost')) as apic:
+            dynamic.client = apic
+            with patch.object(apic, 'call_api') as call_api:
+                call_api.return_value.status = 200
+                for token in ('page-2', 'page-3'):
+                    await dynamic.request(
+                        'get',
+                        '/api/v1/configmaps',
+                        query_params=query_params,
+                        header_params=header_params,
+                        _continue=token,
+                        serializer=lambda _, data: data,
+                    )
+
+        self.assertEqual(
+            ['http://localhost/api/v1/configmaps?limit=2&continue=page-2',
+             'http://localhost/api/v1/configmaps?limit=2&continue=page-3'],
+            [call.args[1] for call in call_api.call_args_list])
+        self.assertEqual([('limit', 2)], query_params)
+        self.assertEqual({'Impersonate-User': 'jane'}, header_params)
