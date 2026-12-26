@@ -10,14 +10,21 @@
 # License for the specific language governing permissions and limitations
 # under the License.
 
+from __future__ import annotations
+
 import codecs
 import json
+from contextlib import AbstractAsyncContextManager
+from typing import Any, Literal, cast, overload
 from urllib.parse import urlencode, urlparse, urlunparse
 
-from aiohttp import WSMsgType
+from aiohttp import ClientWebSocketResponse, WSMsgType
 
 from kubernetes.aio.client import ApiClient
+from kubernetes.aio.client.configuration import Configuration
 from kubernetes.aio.client.rest import RESTResponse
+
+RequestTimeout = float | tuple[float | None, float | None] | None
 
 STDIN_CHANNEL = 0
 STDOUT_CHANNEL = 1
@@ -30,7 +37,7 @@ V4_CHANNEL_PROTOCOL = 'v4.channel.k8s.io'
 V5_CHANNEL_PROTOCOL = 'v5.channel.k8s.io'
 
 
-def get_websocket_url(url):
+def get_websocket_url(url: str) -> str:
     parsed_url = urlparse(url)
     parts = list(parsed_url)
     if parsed_url.scheme == 'http':
@@ -42,24 +49,29 @@ def get_websocket_url(url):
 
 class WsResponse(RESTResponse):
 
-    def __init__(self, status, data, response=None):
+    def __init__(
+        self,
+        status: int,
+        data: bytes,
+        response: AbstractAsyncContextManager[ClientWebSocketResponse] | None = None,
+    ) -> None:
         self.status = status
-        self.data = data
+        self.data = cast(Any, data)
         self.response = response
-        self._headers = {}
+        self._headers: dict[str, str] = {}
         self.reason = None
 
     @property
-    def headers(self):
+    def headers(self) -> dict[str, str]:
         return self._headers
 
-    async def read(self):
-        return self.data
+    async def read(self) -> bytes:  # type: ignore[override, unused-ignore]
+        return cast(bytes, self.data)
 
-    def getheaders(self):
+    def getheaders(self) -> dict[str, str]:
         return self.headers
 
-    def getheader(self, name, default=None):
+    def getheader(self, name: str, default: str | None = None) -> str | None:
         return self.headers.get(name, default)
 
 
@@ -73,13 +85,20 @@ class WsApiClient(ApiClient):
     Sec-WebSocket-Protocol headers are rejected.
     """
 
-    def __init__(self, configuration=None, header_name=None, header_value=None,
-                 cookie=None, pool_threads=1, heartbeat=None):
+    def __init__(
+        self,
+        configuration: Configuration | None = None,
+        header_name: str | None = None,
+        header_value: str | None = None,
+        cookie: str | None = None,
+        pool_threads: int = 1,
+        heartbeat: float | None = None,
+    ) -> None:
         super().__init__(configuration, header_name, header_value, cookie)
         self.heartbeat = heartbeat
 
     @classmethod
-    def parse_error_data(cls, error_data):
+    def parse_error_data(cls, error_data: str | bytes) -> int:
         """
         Parse data received on ERROR_CHANNEL and return the command exit code.
         """
@@ -90,14 +109,14 @@ class WsApiClient(ApiClient):
 
     async def call_api(
         self,
-        method,
-        url,
-        header_params=None,
-        body=None,
-        post_params=None,
-        _request_timeout=None,
-        _preload_content=True,
-    ):
+        method: str,
+        url: str,
+        header_params: dict[str, str] | None = None,
+        body: Any = None,
+        post_params: list[tuple[str, Any]] | None = None,
+        _request_timeout: RequestTimeout = None,
+        _preload_content: bool = True,
+    ) -> WsResponse:
         response = await self.request(
             method,
             url,
@@ -108,16 +127,71 @@ class WsApiClient(ApiClient):
             _preload_content=_preload_content,
         )
         if _preload_content:
-            return response
-        return WsResponse(200, b'', response=response)
+            return cast(WsResponse, response)
+        return WsResponse(
+            200,
+            b'',
+            response=cast(
+                'AbstractAsyncContextManager[ClientWebSocketResponse]',
+                response,
+            ),
+        )
 
-    async def request(self, method, url, query_params=None, headers=None,
-                      post_params=None, body=None, _preload_content=True,
-                      _request_timeout=None):
+    @overload
+    async def request(
+        self,
+        method: str,
+        url: str,
+        query_params: list[tuple[str, Any]] | None = None,
+        headers: dict[str, str] | None = None,
+        post_params: list[tuple[str, Any]] | None = None,
+        body: Any = None,
+        _preload_content: Literal[True] = True,
+        _request_timeout: RequestTimeout = None,
+    ) -> WsResponse: ...
+
+    @overload
+    async def request(
+        self,
+        method: str,
+        url: str,
+        query_params: list[tuple[str, Any]] | None = None,
+        headers: dict[str, str] | None = None,
+        post_params: list[tuple[str, Any]] | None = None,
+        body: Any = None,
+        *,
+        _preload_content: Literal[False],
+        _request_timeout: RequestTimeout = None,
+    ) -> AbstractAsyncContextManager[ClientWebSocketResponse]: ...
+
+    @overload
+    async def request(
+        self,
+        method: str,
+        url: str,
+        query_params: list[tuple[str, Any]] | None = None,
+        headers: dict[str, str] | None = None,
+        post_params: list[tuple[str, Any]] | None = None,
+        body: Any = None,
+        _preload_content: bool = True,
+        _request_timeout: RequestTimeout = None,
+    ) -> WsResponse | AbstractAsyncContextManager[ClientWebSocketResponse]: ...
+
+    async def request(
+        self,
+        method: str,
+        url: str,
+        query_params: list[tuple[str, Any]] | None = None,
+        headers: dict[str, str] | None = None,
+        post_params: list[tuple[str, Any]] | None = None,
+        body: Any = None,
+        _preload_content: bool = True,
+        _request_timeout: RequestTimeout = None,
+    ) -> WsResponse | AbstractAsyncContextManager[ClientWebSocketResponse]:
 
         # Expand command parameter list to indivitual command params
         if query_params:
-            new_query_params = []
+            new_query_params: list[tuple[str, Any]] = []
             for key, value in query_params:
                 if key == 'command' and isinstance(value, list):
                     for command in value:
@@ -165,13 +239,17 @@ class WsApiClient(ApiClient):
             ) as ws:
                 async for msg in ws:
                     if msg.type == WSMsgType.ERROR:
-                        raise ws.exception() or msg.data
+                        raise cast(BaseException, ws.exception() or msg.data)
                     if msg.type not in (WSMsgType.BINARY, WSMsgType.TEXT):
                         continue
                     data = msg.data
                     if not data:
                         continue
-                    channel = data[0] if isinstance(data, bytes) else ord(data[0])
+                    channel = (
+                        data[0]
+                        if isinstance(data, bytes)
+                        else ord(cast(str, data)[0])
+                    )
                     if channel == CLOSE_CHANNEL:
                         if (
                             msg.type == WSMsgType.BINARY
@@ -196,7 +274,12 @@ class WsApiClient(ApiClient):
 
         else:
 
-            return pool_manager.ws_connect(
-                url, headers=headers, protocols=protocols,
-                heartbeat=self.heartbeat,
+            # ws_connect defaults to decoding text on aiohttp versions with
+            # a generic ClientWebSocketResponse.
+            return cast(
+                'AbstractAsyncContextManager[ClientWebSocketResponse]',
+                pool_manager.ws_connect(
+                    url, headers=headers, protocols=protocols,
+                    heartbeat=self.heartbeat,
+                ),
             )
