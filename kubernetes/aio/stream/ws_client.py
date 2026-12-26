@@ -10,11 +10,14 @@
 # License for the specific language governing permissions and limitations
 # under the License.
 
+import asyncio
 import codecs
 import json
+from collections.abc import Coroutine
 from urllib.parse import urlencode, urlparse, urlunparse
 
-from aiohttp import WSMsgType
+from aiohttp import ClientWSTimeout, WSMsgType
+from aiohttp.client_ws import DEFAULT_WS_CLIENT_TIMEOUT
 
 from kubernetes.aio.client import ApiClient
 from kubernetes.aio.client.rest import RESTResponse
@@ -38,6 +41,62 @@ def get_websocket_url(url):
     elif parsed_url.scheme == 'https':
         parts[0] = 'wss'
     return urlunparse(parts)
+
+
+async def _wait(coro, timeout):
+    """Await coro, cancelling it after timeout seconds."""
+    # asyncio.wait() is used because asyncio.wait_for() can swallow a
+    # cancellation of the caller on Python 3.10 and 3.11.
+    task = asyncio.ensure_future(coro)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=timeout)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.wait({task})
+        if not task.cancelled():
+            task.exception()  # retrieved even if it is not returned
+    if not done:
+        raise asyncio.TimeoutError()
+    return task.result()
+
+
+async def _ws_connect(session, url, deadline, **kwargs):
+    task = asyncio.ensure_future(session.ws_connect(url, **kwargs))
+    try:
+        return await _wait(task, deadline)
+    except BaseException:
+        # The handshake may have finished after the deadline or just as the
+        # caller was cancelled.
+        if task.done() and not task.cancelled() and task.exception() is None:
+            await task.result().close()
+        raise
+
+
+class _WsConnect(Coroutine):
+    """Like the object ws_connect() returns: await it or use async with."""
+
+    def __init__(self, coro):
+        self._coro = coro
+
+    def send(self, arg):
+        return self._coro.send(arg)
+
+    def throw(self, *args):
+        return self._coro.throw(*args)
+
+    def close(self):
+        return self._coro.close()
+
+    def __await__(self):
+        return self._coro.__await__()
+
+    async def __aenter__(self):
+        self._ws = await self._coro
+        return await self._ws.__aenter__()
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return await self._ws.__aexit__(exc_type, exc, tb)
 
 
 class WsResponse(RESTResponse):
@@ -70,7 +129,12 @@ class WsApiClient(ApiClient):
     replacement for invalid bytes and honor v5 binary channel close frames.
     Without preloading, the raw aiohttp WebSocket is returned; callers are
     responsible for channel framing and close messages. Explicitly empty
-    Sec-WebSocket-Protocol headers are rejected.
+    Sec-WebSocket-Protocol headers are rejected. When preloading, a number
+    _request_timeout is a deadline for the whole call, and a (connect, read)
+    tuple bounds the handshake, up to the upgrade response, and each
+    receive; with a heartbeat shorter than the read timeout, pongs also
+    restart the receive. Without preloading, the number or the connect
+    value only bounds the handshake; pass a timeout to receive().
     """
 
     def __init__(self, configuration=None, header_name=None, header_value=None,
@@ -114,6 +178,12 @@ class WsApiClient(ApiClient):
     async def request(self, method, url, query_params=None, headers=None,
                       post_params=None, body=None, _preload_content=True,
                       _request_timeout=None):
+        if (_preload_content and _request_timeout
+                and isinstance(_request_timeout, (int, float))):
+            # A number is a deadline for the whole preloaded call.
+            return await _wait(self.request(
+                method, url, query_params=query_params, headers=headers,
+                post_params=post_params, body=body), _request_timeout)
 
         # Expand command parameter list to indivitual command params
         if query_params:
@@ -152,6 +222,28 @@ class WsApiClient(ApiClient):
             pool_manager = self.rest_client._create_pool_manager()
             self.rest_client.pool_manager = pool_manager
 
+        connect_timeout = read_timeout = None
+        if _request_timeout:
+            if isinstance(_request_timeout, (int, float)):
+                connect_timeout = _request_timeout  # raw calls only
+            elif (isinstance(_request_timeout, tuple)
+                    and len(_request_timeout) == 2):
+                connect_timeout, read_timeout = _request_timeout
+        kwargs = dict(headers=headers, protocols=protocols,
+                      heartbeat=self.heartbeat)
+        if _preload_content and read_timeout is not None:
+            # ClientWSTimeout() defaults ws_close to None (wait forever).
+            kwargs['timeout'] = ClientWSTimeout(
+                ws_receive=read_timeout,
+                ws_close=DEFAULT_WS_CLIENT_TIMEOUT.ws_close,
+            )
+        if not connect_timeout:
+            connect = pool_manager.ws_connect(url, **kwargs)
+        else:
+            connect = _WsConnect(_ws_connect(
+                pool_manager, url, connect_timeout, **kwargs,
+            ))
+
         if _preload_content:
 
             resp_all = ''
@@ -159,10 +251,7 @@ class WsApiClient(ApiClient):
                 channel: codecs.getincrementaldecoder('utf-8')('replace')
                 for channel in (STDOUT_CHANNEL, STDERR_CHANNEL)
             }
-            async with pool_manager.ws_connect(
-                url, headers=headers, protocols=protocols,
-                heartbeat=self.heartbeat,
-            ) as ws:
+            async with connect as ws:
                 async for msg in ws:
                     if msg.type == WSMsgType.ERROR:
                         raise ws.exception() or msg.data
@@ -196,7 +285,4 @@ class WsApiClient(ApiClient):
 
         else:
 
-            return pool_manager.ws_connect(
-                url, headers=headers, protocols=protocols,
-                heartbeat=self.heartbeat,
-            )
+            return connect
