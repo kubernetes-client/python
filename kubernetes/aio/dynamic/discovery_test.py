@@ -12,13 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import copy
 import os
+import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from kubernetes.aio.client import api_client
 from kubernetes.aio.dynamic import DynamicClient
-from kubernetes.aio.dynamic.discovery import Discoverer
+from kubernetes.aio.dynamic.discovery import Discoverer, EagerDiscoverer, LazyDiscoverer
+from kubernetes.aio.dynamic.exceptions import ResourceNotFoundError
+from kubernetes.aio.dynamic.resource import ResourceInstance
 from kubernetes.aio.e2e_test import base
 
 
@@ -89,6 +93,84 @@ class TestDiscoverer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response['resources'][0]['kind'], 'Pod')
         self.assertIn('virtualmachineinstances', response['subresources'])
         self.assertIn('sev/fetchcertchain', response['subresources']['virtualmachineinstances'])
+
+
+RESPONSES = {
+    'version': {'major': '1', 'minor': '36'},
+    'apis': {'kind': 'APIGroupList', 'groups': [{
+        'name': 'template.openshift.io',
+        'versions': [{'groupVersion': 'template.openshift.io/v1', 'version': 'v1'}],
+        'preferredVersion': {'groupVersion': 'template.openshift.io/v1', 'version': 'v1'},
+    }]},
+    'api/v1': {'kind': 'APIResourceList', 'resources': [
+        {'name': 'pods', 'kind': 'Pod', 'namespaced': True},
+        {'name': 'nodes', 'kind': 'Node', 'namespaced': False},
+        {'name': 'endpoints', 'kind': 'Endpoints', 'namespaced': True,
+         'singularName': 'endpoints', 'shortNames': ['ep']},
+    ]},
+    # OpenShift serves two resources with the kind Template.
+    'apis/template.openshift.io/v1': {'kind': 'APIResourceList', 'resources': [
+        {'name': 'processedtemplates', 'kind': 'Template', 'namespaced': True},
+        {'name': 'templates', 'kind': 'Template', 'namespaced': True},
+    ]},
+}
+
+
+class FakeDynamicClient(DynamicClient):
+    """ Answers the discovery requests without a cluster """
+
+    async def request(self, method, path, body=None, **params):
+        response = copy.deepcopy(RESPONSES[path.strip('/')])
+        return response if path == '/version' else ResourceInstance(self, response)
+
+
+class TestDiscovererLookup(unittest.IsolatedAsyncioTestCase):
+    async def each_client(self, check):
+        """ Run a check with both discoverers, without and with a cache file """
+        for discoverer in (LazyDiscoverer, EagerDiscoverer):
+            with tempfile.TemporaryDirectory() as directory:
+                for cached in (False, True):
+                    with self.subTest(discoverer=discoverer.__name__, cached=cached):
+                        await check(await FakeDynamicClient(
+                            MagicMock(**{'configuration.host': 'http://localhost'}),
+                            os.path.join(directory, 'cache'), discoverer))
+
+    async def test_get_by_name(self):
+        async def check(client):
+            for attributes, name in (
+                ({'api_version': 'v1', 'name': 'pods'}, 'pods'),
+                ({'api_version': 'v1', 'short_names': ['ep']}, 'endpoints'),
+                ({'singular_name': 'endpoints'}, 'endpoints'),
+                ({'name': 'processedtemplates'}, 'processedtemplates'),
+                ({'name': 'templates'}, 'templates'),
+            ):
+                resource = await client.resources.get(**attributes)
+                self.assertEqual(name, resource.name)
+
+        await self.each_client(check)
+
+    async def test_base_resource_with_shared_kind(self):
+        async def check(client):
+            lists = await client.resources.search(kind='TemplateList')
+            base_resources = [await resource_list.base_resource() for resource_list in lists]
+            self.assertEqual(
+                ['processedtemplates', 'templates'],
+                [resource.name for resource in base_resources])
+            self.assertEqual(
+                '<ResourceList(template.openshift.io/v1/templates)>', repr(lists[1]))
+
+        await self.each_client(check)
+
+    async def test_search_matches_all_attributes(self):
+        async def check(client):
+            found = await client.resources.search(preferred=True, namespaced=True)
+            self.assertEqual(
+                {'pods', 'endpoints', 'processedtemplates', 'templates'},
+                {resource.name for resource in found})
+            with self.assertRaises(ResourceNotFoundError):
+                await client.resources.get(kind='Pod', name='nodes', namespaced=True)
+
+        await self.each_client(check)
 
 
 if __name__ == '__main__':

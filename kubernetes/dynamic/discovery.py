@@ -205,6 +205,7 @@ class Discoverer:
             resources[resource['kind']].append(resourceobj)
 
             resource_list = ResourceList(self.client, group=group, api_version=version, base_kind=resource['kind'])
+            resource_list.set_base_resource(resourceobj)
             resources[resource_list.kind].append(resource_list)
         return resources
 
@@ -314,12 +315,10 @@ class LazyDiscoverer(Discoverer):
                 return self.__search(parts[1:], resourcePart, reqParams + [part] )
             else:
                 if parts[1] != '*' and isinstance(parts[1], dict):
-                    for _resource in resourcePart:
-                        for term, value in parts[1].items():
-                            if getattr(_resource, term) == value:
-                                return [_resource]
-
-                    return []
+                    return [
+                        _resource for _resource in resourcePart
+                        if all(getattr(_resource, term) == value for term, value in parts[1].items())
+                    ]
                 else:
                     return cast(list[Resource | ResourceList], resourcePart)
         else:
@@ -427,11 +426,10 @@ class EagerDiscoverer(Discoverer):
                 return self.__search(parts[1:], resourcePart)
             else:
                 if parts[1] != '*' and isinstance(parts[1], dict):
-                    for _resource in resourcePart:
-                        for term, value in parts[1].items():
-                            if getattr(_resource, term) == value:
-                                return [_resource]
-                    return []
+                    return [
+                        _resource for _resource in resourcePart
+                        if all(getattr(_resource, term) == value for term, value in parts[1].items())
+                    ]
                 else:
                     return cast(list[Resource | ResourceList], resourcePart)
         elif part == '*':
@@ -484,5 +482,18 @@ class CacheDecoder(json.JSONDecoder):
         elif _type == 'ResourceList':
             return ResourceList(self.client, **obj)
         elif _type == 'ResourceGroup':
-            return ResourceGroup(obj['preferred'], resources=self.object_hook(obj['resources']))
+            resources = self.object_hook(obj['resources'])
+            self._link_lists(resources)
+            return ResourceGroup(obj['preferred'], resources=resources)
         return obj
+
+    @staticmethod
+    def _link_lists(resources: dict[str, list[Resource | ResourceList]]) -> None:
+        """ Give each list its base resource again. Resources that share a kind
+            are stored in the same order as their lists.
+        """
+        for kind, found in resources.items():
+            base_resources = [r for r in found if not isinstance(r, ResourceList)]
+            lists = [r for r in resources.get(f'{kind}List', []) if isinstance(r, ResourceList)]
+            for base_resource, resource_list in zip(base_resources, lists):
+                resource_list.set_base_resource(base_resource)
