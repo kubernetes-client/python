@@ -599,7 +599,9 @@ class KubeConfigMerger:
         for item in ('clusters', 'contexts', 'users'):
             self._merge(item, config.get(item, []) or [], path)
 
-        if 'current-context' in config:
+        # Like kubectl, keep the current-context of the first file that sets one.
+        if (config.get('current-context') and
+                not self.config_merged.value.get('current-context')):
             self.config_merged.value['current-context'] = config['current-context']
 
         self.config_files[path] = config

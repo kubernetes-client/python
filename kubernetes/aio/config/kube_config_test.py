@@ -1408,7 +1408,7 @@ class TestKubeConfigMerger(BaseTestCase):
             config_file=kubeconfigs)
 
         self.assertEqual(contexts, expected_contexts)
-        self.assertEqual(active_context, expected_contexts[3])
+        self.assertEqual(active_context, expected_contexts[0])
 
     async def test_new_client_from_config(self):
         kubeconfigs = self._create_multi_config(self.TEST_KUBE_CONFIG_SET1)
@@ -1433,6 +1433,30 @@ class TestKubeConfigMerger(BaseTestCase):
         self.assertEqual(TEST_HOST, client.configuration.host)
         self.assertEqual(BEARER_TOKEN_FORMAT % TEST_DATA_BASE64,
                          client.configuration.api_key['BearerToken'])
+
+    def test_first_current_context_wins(self):
+        def kubeconfig(name, **extra):
+            return {
+                "contexts": [{"name": name, "context": {"cluster": name}}],
+                "clusters": [{"name": name,
+                              "cluster": {"server": "https://" + name}}],
+                "users": [],
+                **extra,
+            }
+
+        cases = [
+            ([{"current-context": "a"}, {"current-context": "b"}], "a"),
+            ([{"current-context": ""}, {"current-context": "b"}], "b"),
+            ([{}, {"current-context": "b"}], "b"),
+            ([{"current-context": "a"}, {"current-context": ""}], "a"),
+        ]
+        for extras, expected in cases:
+            with self.subTest(extras=extras):
+                kubeconfigs = self._create_multi_config(
+                    [kubeconfig(n, **e) for n, e in zip("ab", extras)])
+                _, active_context = list_kube_config_contexts(
+                    config_file=kubeconfigs)
+                self.assertEqual(expected, active_context["name"])
 
     def test_save_changes(self):
         kubeconfigs = self._create_multi_config(self.TEST_KUBE_CONFIG_SET1)
