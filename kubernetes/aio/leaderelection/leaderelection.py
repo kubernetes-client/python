@@ -188,7 +188,9 @@ class LeaderElection:
                 logger.error(
                     "Error retrieving resource lock %s as %s",
                     self.election_config.lock.name,
-                    old_election_record.reason,
+                    old_election_record.reason
+                    if isinstance(old_election_record, ApiException)
+                    else old_election_record,
                 )
                 return False
 

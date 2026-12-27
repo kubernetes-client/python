@@ -18,7 +18,7 @@ from typing import Any
 
 from kubernetes.aio import client
 from kubernetes.aio.client.api_client import ApiClient
-from kubernetes.aio.client.rest import ApiException
+from kubernetes.aio.client.exceptions import ApiException
 from kubernetes.aio.leaderelection.leaderelectionrecord import (
     LeaderElectionRecord,
 )
@@ -28,7 +28,9 @@ logger = logging.getLogger(__name__)
 
 
 class ConfigMapLock(BaseLock):
-    def __init__(self, name: str, namespace: str, identity: str, api_client: ApiClient):
+    def __init__(
+        self, name: str, namespace: str, identity: str, api_client: ApiClient
+    ) -> None:
         """
         :param name: name of the lock
         :param namespace: namespace
@@ -64,8 +66,9 @@ class ConfigMapLock(BaseLock):
             )
 
             # If an annotation does not exist - add the leader_electionrecord_annotationkey
+            assert api_response.metadata is not None
             annotations = api_response.metadata.annotations
-            if annotations is None or annotations == "":
+            if not annotations:
                 api_response.metadata.annotations = {
                     self.leader_electionrecord_annotationkey: ""
                 }
@@ -145,6 +148,9 @@ class ConfigMapLock(BaseLock):
         try:
             # Set the updated record
             assert self.configmap_reference is not None
+            assert self.configmap_reference.metadata is not None
+            if self.configmap_reference.metadata.annotations is None:
+                self.configmap_reference.metadata.annotations = {}
             self.configmap_reference.metadata.annotations[
                 self.leader_electionrecord_annotationkey
             ] = json.dumps(self.get_lock_dict(updated_record))
@@ -156,7 +162,9 @@ class ConfigMapLock(BaseLock):
             logger.exception("Failed to update lock")
             return False
 
-    def get_lock_object(self, lock_record: dict) -> LeaderElectionRecord:
+    def get_lock_object(
+        self, lock_record: dict[str, Any]
+    ) -> LeaderElectionRecord:
         leader_election_record = LeaderElectionRecord(None, None, None, None)
 
         if lock_record.get("holderIdentity"):

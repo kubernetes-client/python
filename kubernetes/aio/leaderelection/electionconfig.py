@@ -37,7 +37,8 @@ class Config:
         onstarted_leading: Callable[[], Coroutine[Any, Any, None]]
         | Coroutine[Any, Any, None],
         onstopped_leading: Callable[[], Coroutine[Any, Any, None]]
-        | Coroutine[Any, Any, None],
+        | Coroutine[Any, Any, None]
+        | None,
     ) -> None:
         self.jitter_factor = 1.2
 

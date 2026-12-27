@@ -16,7 +16,7 @@ import json
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock
 
-from kubernetes.aio.client import ApiClient
+from kubernetes.aio.client import ApiClient, V1ConfigMap, V1ObjectMeta
 from kubernetes.aio.leaderelection.leaderelectionrecord import (
     LeaderElectionRecord,
 )
@@ -53,3 +53,46 @@ class ConfigMapLockTest(IsolatedAsyncioTestCase):
             "control-plane.alpha.kubernetes.io/leader"
         ]
         self.assertEqual("candidate", json.loads(annotation)["holderIdentity"])
+
+    async def test_update_initializes_missing_annotations(self):
+        lock, api_client = make_lock()
+        lock.configmap_reference = V1ConfigMap(
+            metadata=V1ObjectMeta(name="lock", annotations=None)
+        )
+        record = LeaderElectionRecord(
+            "candidate",
+            "17",
+            "2026-08-29 01:02:03.456789",
+            "2026-08-29 01:02:03.456789",
+        )
+
+        updated = await lock.update("lock", "default", record)
+
+        self.assertTrue(updated)
+        method, _, _, body = api_client.call_api.await_args.args[:4]
+        self.assertEqual("PUT", method)
+        self.assertIn(
+            lock.leader_electionrecord_annotationkey,
+            body["metadata"]["annotations"],
+        )
+
+    async def test_get_initializes_missing_annotations(self):
+        for annotations in (None, {}):
+            with self.subTest(annotations=annotations):
+                lock, api_client = make_lock()
+                api_client.response_deserialize.return_value.data = (
+                    V1ConfigMap(
+                        metadata=V1ObjectMeta(
+                            name="lock", annotations=annotations
+                        )
+                    )
+                )
+
+                ok, record = await lock.get("lock", "default")
+
+                self.assertTrue(ok)
+                self.assertIsNone(record)
+                self.assertEqual(
+                    {lock.leader_electionrecord_annotationkey: ""},
+                    lock.configmap_reference.metadata.annotations,
+                )

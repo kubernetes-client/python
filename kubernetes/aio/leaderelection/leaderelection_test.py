@@ -469,6 +469,32 @@ class LeaderElectionTest(IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await asyncio.wait_for(run_task, 5)
 
+    async def test_try_acquire_handles_non_api_exception(self):
+        class ErrorLock(BaseLock):
+            async def get(self, name, namespace):
+                return False, RuntimeError("boom")
+
+            async def create(self, name, namespace, election_record):
+                return False
+
+            async def update(self, name, namespace, updated_record):
+                return False
+
+        async def on_started_leading():
+            pass
+
+        config = electionconfig.Config(
+            lock=ErrorLock("lock", "default", "candidate"),
+            lease_duration=2,
+            renew_deadline=1.5,
+            retry_period=1,
+            onstarted_leading=on_started_leading,
+            onstopped_leading=None,
+        )
+        elector = leaderelection.LeaderElection(config)
+
+        self.assertFalse(await elector.try_acquire_or_renew())
+
     def assert_history(self, history, expected) -> None:
         self.assertIsNotNone(expected)
         self.assertIsNotNone(history)
