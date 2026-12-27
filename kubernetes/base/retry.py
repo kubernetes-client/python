@@ -42,7 +42,7 @@ class Backoff:
     jitter: float = 0.0
     cap: float = 0.0
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.steps < 1:
             raise ValueError("steps must be at least 1")
         if self.duration < 0:

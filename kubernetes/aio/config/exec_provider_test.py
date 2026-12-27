@@ -66,6 +66,15 @@ class ExecProviderTest(IsolatedAsyncioTestCase):
             ep = ExecProvider(self.input_ok)
             await ep.run()
 
+    async def test_error_code_with_bytes_stderr(self):
+        self.process_mock.stdout.read.return_value = b''
+        self.process_mock.stderr.read.return_value = b'permission denied\n'
+        self.process_mock.wait.return_value = 1
+        with self.assertRaisesRegex(
+                ConfigException, r'^exec: process returned 1\. permission denied$'):
+            ep = ExecProvider(self.input_ok)
+            await ep.run()
+
     async def test_nonjson_output_returned(self):
         self.process_mock.stdout.read.return_value = ''
         with self.assertRaisesRegex(ConfigException, 'exec: failed to decode process output'):

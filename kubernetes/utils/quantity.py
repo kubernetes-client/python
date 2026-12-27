@@ -40,7 +40,13 @@ def _round_up_to_nano(value: Decimal) -> Decimal:
     ``resource.ParseQuantity`` rounds away from zero at nano precision, so
     ``0.1n`` comes back as ``1n`` and ``-0.1n`` as ``-1n``.
     """
-    if value.as_tuple().exponent >= _NANO.as_tuple().exponent:
+    value_exponent = value.as_tuple().exponent
+    nano_exponent = _NANO.as_tuple().exponent
+    if (
+        not isinstance(value_exponent, int)
+        or not isinstance(nano_exponent, int)
+        or value_exponent >= nano_exponent
+    ):
         return value
     with localcontext() as ctx:
         # quantize needs room for every digit of the result, and the default

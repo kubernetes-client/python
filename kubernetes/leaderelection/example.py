@@ -36,7 +36,7 @@ lock_namespace = "default"
 
 
 # The function that a user wants to run once a candidate is elected as a leader
-def example_func():
+def example_func() -> None:
     print("I am leader")
 
 
@@ -49,12 +49,13 @@ lock = LeaseLock(lock_name, lock_namespace, candidate_id)
 # lock = ConfigMapLock(lock_name, lock_namespace, candidate_id)
 
 # Create config
-config = electionconfig.Config(lock, lease_duration=17,
-                               renew_deadline=15, retry_period=5, onstarted_leading=example_func,
-                               onstopped_leading=None)
+election_config = electionconfig.Config(
+    lock, lease_duration=17,
+    renew_deadline=15, retry_period=5, onstarted_leading=example_func,
+    onstopped_leading=None)
 
 # Enter leader election
-leaderelection.LeaderElection(config).run()
+leaderelection.LeaderElection(election_config).run()
 
 # User can choose to do another round of election or simply exit
 print("Exited leader election")

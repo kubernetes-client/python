@@ -90,7 +90,12 @@ class ExecProvider(object):
             msg = 'exec: process returned %d' % exit_code
             stderr = stderr.strip()
             if stderr:
-                msg += '. %s' % stderr
+                stderr_text = (
+                    stderr.decode('utf-8', errors='replace')
+                    if isinstance(stderr, bytes)
+                    else stderr
+                )
+                msg += '. %s' % stderr_text
             raise ConfigException(msg)
         try:
             data = json.loads(stdout)
