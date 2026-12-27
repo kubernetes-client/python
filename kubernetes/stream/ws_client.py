@@ -238,6 +238,11 @@ class WSClient:
         sock = self.sock.sock
         if sock is None:
             return False
+        # A TLS socket decrypts a whole record at a time, so the next frames
+        # may already be in its buffer with nothing left on the raw socket for
+        # poll() to see. update() makes the same check before reading.
+        if isinstance(sock, ssl.SSLSocket) and sock.pending():
+            return True
         if hasattr(select, "poll"):
             poll = select.poll()
             poll.register(sock, select.POLLIN)
