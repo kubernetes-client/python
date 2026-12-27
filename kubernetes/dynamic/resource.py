@@ -131,6 +131,10 @@ class ResourceList(Resource):
         self.base_resource_lookup = base_resource_lookup
         self.__base_resource: Resource | None = None
 
+    def set_base_resource(self, base_resource: Resource) -> None:
+        """ Discovery knows which resource a list belongs to, so it needs no lookup """
+        self.__base_resource = base_resource
+
     def base_resource(self) -> Resource | None:
         if self.__base_resource:
             return self.__base_resource

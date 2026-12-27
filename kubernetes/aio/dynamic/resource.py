@@ -49,8 +49,11 @@ class Resource:
         self.name = name
         self.preferred = preferred
         self.client = client
-        self.singular_name = singular_name or (name[:-1] if name else "")
-        self.short_names = short_names
+        # Discovery passes these two under the names that the API uses.
+        self.singular_name = (
+            singular_name or kwargs.pop('singularName', None) or (name[:-1] if name else "")
+        )
+        self.short_names = short_names or kwargs.pop('shortNames', None)
         self.categories = categories
         self.subresources = {
             k: Subresource(self, **v) for k, v in (subresources or {}).items()
@@ -143,7 +146,10 @@ class ResourceList(Resource):
         await self._ainit()
         return self
 
-    # TODO: This code appears to be unused, or at least untested
+    def set_base_resource(self, base_resource: Resource) -> None:
+        """ Discovery knows which resource a list belongs to, so it needs no lookup """
+        self.__base_resource = base_resource
+
     async def base_resource(self) -> Resource | None:
         if self.__base_resource:
             return self.__base_resource
@@ -260,10 +266,13 @@ class ResourceList(Resource):
             'base_kind': self.base_kind
         }
 
-    # This code is not executed in any test scenario - is it needed?
     def __getattr__(self, name: str) -> Any:
-        if self.base_resource():
-            return getattr(self.base_resource(), name)
+        base_resource = self.__dict__.get('_ResourceList__base_resource')
+        if base_resource:
+            return getattr(base_resource, name)
+        if name.startswith('__') or self.__dict__.get('base_kind'):
+            # The lookup in base_resource() can't be awaited here.
+            raise AttributeError(name)
         return None
 
 
