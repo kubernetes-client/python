@@ -372,6 +372,13 @@ class ResourceInstance:
         else:
             self.attributes[name] = value
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> "ResourceInstance":
+        # The client holds connections and locks, so the copy shares it.
+        copied = copy.copy(self)
+        memo[id(self)] = copied
+        copied.attributes = copy.deepcopy(self.attributes, memo)
+        return copied
+
     def __getitem__(self, name: str) -> Any:
         return self.attributes[name]
 
@@ -405,6 +412,10 @@ class ResourceField:
     # Here resource.items will return items if available or resource.__dict__.items function if not
     # resource.get will call resource.__dict__.get after attempting resource.__dict__.get('get')
     def __getattr__(self, name: str) -> Any:
+        if name.startswith('__') and name.endswith('__'):
+            # copy and pickle probe for optional special methods, so a missing
+            # one must raise AttributeError rather than return None.
+            return getattr(self.__dict__, name)
         return self.__dict__.get(name, getattr(self.__dict__, name, None))
 
     def __setattr__(self, name: str, value: Any) -> None:
