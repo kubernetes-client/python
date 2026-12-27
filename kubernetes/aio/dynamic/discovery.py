@@ -21,9 +21,10 @@ from abc import abstractmethod
 from collections import defaultdict
 from collections.abc import AsyncIterator, Generator, Iterator, KeysView
 from functools import partial
-from typing import TYPE_CHECKING, Any, Awaitable, cast, overload
+from typing import TYPE_CHECKING, Any, cast, overload
 
 from aiohttp.client_exceptions import ContentTypeError
+from typing_extensions import Self
 from urllib3.exceptions import MaxRetryError, ProtocolError
 
 from kubernetes.aio import __version__
@@ -63,14 +64,14 @@ class Discoverer:
             default_cachefile_name = 'osrcp-{0}.json'.format(hashlib.md5(default_cache_id).hexdigest())
         self.__cache_file = cache_file or os.path.join(tempfile.gettempdir(), default_cachefile_name)
 
-    def __await__(self) -> Generator[Any, None, "Discoverer"]:
-        async def closure() -> "Discoverer":
+    def __await__(self) -> Generator[Any, None, Self]:
+        async def closure() -> Self:
             await self.__init_cache()
             return self
 
         return closure().__await__()
 
-    async def __aenter__(self) -> "Discoverer":
+    async def __aenter__(self) -> Self:
         await self.__init_cache()
         return self
 
@@ -117,7 +118,7 @@ class Discoverer:
         pass
 
     @abstractmethod
-    def discover(self) -> Awaitable[None]:
+    async def discover(self) -> None:
         pass
 
     @property
