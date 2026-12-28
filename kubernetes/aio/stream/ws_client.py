@@ -58,7 +58,11 @@ class WsResponse(RESTResponse):
         self.status = status
         self.data = cast(Any, data)
         self.response = response
-        self._headers: dict[str, str] = {}
+        # Command output is plain text. Without a content type the generated
+        # client parses output that happens to be valid JSON.
+        self._headers: dict[str, str] = {
+            'content-type': 'text/plain; charset=utf-8',
+        }
         self.reason = None
 
     @property

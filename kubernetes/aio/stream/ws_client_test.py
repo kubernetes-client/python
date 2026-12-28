@@ -97,6 +97,32 @@ class WSClientTest(IsolatedAsyncioTestCase):
                 heartbeat=None
             )
 
+    async def test_exec_ws_returns_json_output_unchanged(self):
+        for output in (
+            '{"example": "json", "with": null, "and": true}\n',
+            '["a", "b"]',
+            '"quoted"',
+            'true\n',
+            'null',
+            '1e3',
+            ' 42\n',
+            '',
+        ):
+            with self.subTest(output=output):
+                mock = Mock()
+                mock.RESTClientObject.return_value.close = AsyncMock()
+                mock.RESTClientObject.return_value.pool_manager = mock
+                mock.ws_connect.return_value = WsMock([
+                    WSMessage(WSMsgType.BINARY, b'\x01' + output.encode(), ''),
+                ])
+                with patch('kubernetes.aio.client.api_client.rest', mock):
+                    async with WsApiClient() as api_client:
+                        ws = client.CoreV1Api(api_client=api_client)
+                        ret = await ws.connect_get_namespaced_pod_exec(
+                            'pod', 'namespace', command=['mock-command'],
+                        )
+                self.assertEqual(output, ret)
+
     async def test_exec_ws_with_heartbeat(self):
         mock = Mock()
         mock.RESTClientObject.return_value.pool_manager = mock
