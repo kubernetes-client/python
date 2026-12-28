@@ -55,6 +55,14 @@ class ExecProvider(object):
                 value = item['value']
                 additional_vars[name] = value
             self.env.update(additional_vars)
+        # client-go defaults a missing interactiveMode to IfAvailable and
+        # rejects any other value it doesn't know.
+        self.interactive_mode: str = (
+            exec_config.safe_get('interactiveMode') or 'IfAvailable')
+        if self.interactive_mode not in ('Never', 'IfAvailable', 'Always'):
+            raise ConfigException(
+                'exec: invalid interactiveMode %r, expected Never, '
+                'IfAvailable or Always' % self.interactive_mode)
 
     async def run(self, previous_response: dict[str, Any] | None = None) -> dict[str, Any]:
         # Validate the run can be executed on Windows
@@ -63,20 +71,30 @@ class ExecProvider(object):
                 'exec: _WindowsSelectorEventLoop does NOT support subprocesses, see README.md'
             )
 
+        has_terminal = hasattr(sys.stdout, 'isatty') and sys.stdout.isatty()
+        # Same rules as client-go: Never keeps the plugin away from the
+        # terminal, and Always fails when there is no terminal to use.
+        if self.interactive_mode == 'Always' and not has_terminal:
+            raise ConfigException(
+                'exec: interactiveMode is Always but there is no terminal')
+        is_interactive = has_terminal and self.interactive_mode != 'Never'
         kubernetes_exec_info: dict[str, Any] = {
             'apiVersion': self.api_version,
             'kind': 'ExecCredential',
             'spec': {
-                'interactive': sys.stdout.isatty()
+                'interactive': is_interactive
             }
         }
         if previous_response:
             kubernetes_exec_info['spec']['response'] = previous_response
         self.env['KUBERNETES_EXEC_INFO'] = json.dumps(kubernetes_exec_info)
 
+        # None inherits the terminal's stdin; a non-interactive plugin gets
+        # /dev/null instead, like Go's nil Stdin in client-go.
+        stdin = None if is_interactive else asyncio.subprocess.DEVNULL
         cmd_exec = asyncio.create_subprocess_exec(*self.args,
                                                   env=self.env,
-                                                  stdin=None,
+                                                  stdin=stdin,
                                                   stdout=asyncio.subprocess.PIPE,
                                                   stderr=asyncio.subprocess.PIPE)
         proc = await cmd_exec
