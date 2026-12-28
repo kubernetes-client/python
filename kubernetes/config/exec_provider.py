@@ -65,6 +65,14 @@ class ExecProvider:
         else:
             self.cluster = None
         self.cwd: str | None = cwd or None
+        # client-go defaults a missing interactiveMode to IfAvailable and
+        # rejects any other value it doesn't know.
+        self.interactive_mode: str = (
+            exec_config.safe_get('interactiveMode') or 'IfAvailable')
+        if self.interactive_mode not in ('Never', 'IfAvailable', 'Always'):
+            raise ConfigException(
+                'exec: invalid interactiveMode %r, expected Never, '
+                'IfAvailable or Always' % self.interactive_mode)
     
     @property
     def shell(self) -> bool:
@@ -76,7 +84,13 @@ class ExecProvider:
         return sys.platform in ("win32", "cygwin")
 
     def run(self, previous_response: dict[str, Any] | None = None) -> dict[str, Any]:
-        is_interactive = hasattr(sys.stdout, 'isatty') and sys.stdout.isatty()
+        has_terminal = hasattr(sys.stdout, 'isatty') and sys.stdout.isatty()
+        # Same rules as client-go: Never keeps the plugin away from the
+        # terminal, and Always fails when there is no terminal to use.
+        if self.interactive_mode == 'Always' and not has_terminal:
+            raise ConfigException(
+                'exec: interactiveMode is Always but there is no terminal')
+        is_interactive = has_terminal and self.interactive_mode != 'Never'
         kubernetes_exec_info: dict[str, Any] = {
             'apiVersion': self.api_version,
             'kind': 'ExecCredential',
@@ -99,7 +113,7 @@ class ExecProvider:
             self.args,
             stdout=subprocess.PIPE,
             stderr=sys.stderr if is_interactive else subprocess.PIPE,
-            stdin=sys.stdin if is_interactive else None,
+            stdin=sys.stdin if is_interactive else subprocess.DEVNULL,
             cwd=self.cwd,
             env=self.env,
             universal_newlines=True,
