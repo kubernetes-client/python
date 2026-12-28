@@ -537,3 +537,117 @@ class WatchTest(IsolatedAsyncioTestCase):
 
         with self.assertRaises(Exception):
             Watch().unmarshal_event(json.dumps(k8s_err), None)
+
+    async def test_watch_for_follow_str_annotation(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock(side_effect=[
+            b'plain line\n',
+            b'{"level":"info","msg":"ok"}\n',
+            b'{"code":500,"message":"app error"}\n',
+            b'',
+            AssertionError('Should not have been called'),
+        ])
+        fake_resp.release = Mock()
+
+        class FakeCoreV1Api:
+            def __init__(self):
+                self.read_namespaced_pod_log_without_preload_content = AsyncMock(
+                    return_value=fake_resp)
+
+            async def read_namespaced_pod_log(self, *args, **kwargs) -> str:
+                """Stream pod logs.
+
+                :param follow:
+                """
+                raise AssertionError('Should dispatch to without_preload_content')
+
+        api = FakeCoreV1Api()
+        logs = []
+        async with Watch() as watch:
+            async for line in watch.stream(api.read_namespaced_pod_log):
+                logs.append(line)
+
+        self.assertListEqual(logs, [
+            'plain line\n',
+            '{"level":"info","msg":"ok"}\n',
+            '{"code":500,"message":"app error"}\n',
+        ])
+        api.read_namespaced_pod_log_without_preload_content.assert_called_once_with(
+            follow=True)
+        fake_resp.release.assert_called_once_with()
+
+    async def test_watch_for_follow_explicit_str_type(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock(side_effect=[
+            b'{"level":"info","msg":"ok"}\n',
+            b'',
+            AssertionError('Should not have been called'),
+        ])
+        fake_resp.release = Mock()
+
+        fake_api = Mock()
+        fake_api.read_namespaced_pod_log = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.read_namespaced_pod_log.__doc__ = ':param follow:'
+
+        logs = []
+        async with Watch(return_type=str) as watch:
+            async for line in watch.stream(fake_api.read_namespaced_pod_log):
+                logs.append(line)
+
+        self.assertListEqual(logs, ['{"level":"info","msg":"ok"}\n'])
+        fake_api.read_namespaced_pod_log.assert_called_once_with(
+            _preload_content=False, follow=True)
+        fake_resp.release.assert_called_once_with()
+
+    async def test_watch_for_follow_explicit_str_name(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock(side_effect=[
+            b'{"level":"info","msg":"ok"}\n',
+            b'',
+            AssertionError('Should not have been called'),
+        ])
+        fake_resp.release = Mock()
+
+        fake_api = Mock()
+        fake_api.read_namespaced_pod_log = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.read_namespaced_pod_log.__doc__ = ':param follow:'
+
+        logs = []
+        async with Watch(return_type='str') as watch:
+            async for line in watch.stream(fake_api.read_namespaced_pod_log):
+                logs.append(line)
+
+        self.assertListEqual(logs, ['{"level":"info","msg":"ok"}\n'])
+        fake_api.read_namespaced_pod_log.assert_called_once_with(
+            _preload_content=False, follow=True)
+        fake_resp.release.assert_called_once_with()
+
+    async def test_watch_for_follow_str_annotation_empty_and_zero_timeout(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock(side_effect=[
+            b'',
+            AssertionError('Should not have been called'),
+        ])
+        fake_resp.release = Mock()
+
+        async def read_log(*args, **kwargs) -> str:
+            """Stream pod logs.
+
+            :param follow:
+            """
+            pass
+
+        mock_read_log = create_autospec(read_log, return_value=fake_resp)
+        mock_read_log.__doc__ = read_log.__doc__
+
+        logs = []
+        async with Watch() as watch:
+            async for line in watch.stream(mock_read_log, timeout_seconds=0):
+                logs.append(line)
+
+        self.assertListEqual(logs, [])
+        mock_read_log.assert_called_once_with(
+            _preload_content=False, follow=True, timeout_seconds=0)
+        fake_resp.release.assert_called_once_with()
