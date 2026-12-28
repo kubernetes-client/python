@@ -106,7 +106,9 @@ class InClusterConfigLoader:
 
     def _read_token_file(self) -> None:
         with open(self._token_filename) as f:
-            content = f.read()
+            # The trailing newline a token file may end with is not part of
+            # the token, and a header value containing it is rejected.
+            content = f.read().strip()
             if not content:
                 raise ConfigException("Token file exists but empty.")
             self.token = "bearer " + content

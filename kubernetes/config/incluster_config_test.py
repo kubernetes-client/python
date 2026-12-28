@@ -178,6 +178,21 @@ class InClusterConfigTest(unittest.TestCase):
             token_filename=self._create_file_with_temp_content())
         self._should_fail_load(loader, "empty token file provided")
 
+    def test_token_file_trailing_newline(self):
+        # A projected token, or one written with `echo ... > token`, may end
+        # with a newline. It is not part of the token and must not reach the
+        # Authorization header.
+        loader = self.get_test_loader(
+            token_filename=self._create_file_with_temp_content(
+                _TEST_TOKEN + "\n"))
+        loader._load_config()
+        self.assertEqual('bearer ' + _TEST_TOKEN, loader.token)
+
+    def test_whitespace_only_token_file(self):
+        loader = self.get_test_loader(
+            token_filename=self._create_file_with_temp_content(" \n"))
+        self._should_fail_load(loader, "whitespace-only token file provided")
+
 
 if __name__ == '__main__':
     unittest.main()
