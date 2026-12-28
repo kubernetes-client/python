@@ -815,9 +815,12 @@ class WSClientUpdateTest(unittest.TestCase):
             mock_ws = MagicMock()
             mock_ws.subprotocol = V4_CHANNEL_PROTOCOL
             mock_ws.connected = True
-            # A decrypted frame is waiting inside the SSL socket.
+            # A decrypted frame is waiting inside the SSL socket. pending()
+            # drains to 0 once that frame has been read, so the loop in
+            # update() ends instead of finding the same frame forever.
             mock_ws.sock = MagicMock(spec=ssl.SSLSocket)
-            mock_ws.sock.pending.return_value = 6
+            pending = iter([6, 0])
+            mock_ws.sock.pending.side_effect = lambda: next(pending, 0)
             frame = MagicMock()
             frame.data = bytes([STDOUT_CHANNEL]) + b'hello'
             mock_ws.recv_data_frame.return_value = (websocket.ABNF.OPCODE_BINARY, frame)
