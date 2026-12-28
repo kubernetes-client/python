@@ -6,7 +6,7 @@ NamespaceSpec describes the attributes on a Namespace.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**finalizers** | **List[str]** | Finalizers is an opaque list of values that must be empty to permanently remove object from storage. More info: https://kubernetes.io/docs/tasks/administer-cluster/namespaces/ | [optional]
+**finalizers** | **List[str]** | finalizers is an opaque list of values that must be empty to permanently remove object from storage. More info: https://kubernetes.io/docs/tasks/administer-cluster/namespaces/ | [optional]
 
 ## Example
 

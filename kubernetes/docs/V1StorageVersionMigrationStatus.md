@@ -6,8 +6,8 @@ Status of the storage version migration.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**conditions** | [**List[V1Condition]**](V1Condition.md) | The latest available observations of the migration&#39;s current state. | [optional]
-**resource_version** | **str** | ResourceVersion to compare with the GC cache for performing the migration. This is the current resource version of given group, version and resource when kube-controller-manager first observes this StorageVersionMigration resource. | [optional]
+**conditions** | [**List[MetaV1Condition]**](MetaV1Condition.md) | conditions is the latest available observations of the migration&#39;s current state. | [optional]
+**resource_version** | **str** | resourceVersion is the resource version to compare with the GC cache for performing the migration. This is the current resource version of given group, version and resource when kube-controller-manager first observes this StorageVersionMigration resource. | [optional]
 
 ## Example
 

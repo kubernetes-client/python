@@ -6,10 +6,10 @@ SELinuxOptions are the labels to be applied to the container
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**level** | **str** | Level is SELinux level label that applies to the container. | [optional]
-**role** | **str** | Role is a SELinux role label that applies to the container. | [optional]
-**type** | **str** | Type is a SELinux type label that applies to the container. | [optional]
-**user** | **str** | User is a SELinux user label that applies to the container. | [optional]
+**level** | **str** | level is SELinux level label that applies to the container. | [optional]
+**role** | **str** | role is a SELinux role label that applies to the container. | [optional]
+**type** | **str** | type is a SELinux type label that applies to the container. | [optional]
+**user** | **str** | user is a SELinux user label that applies to the container. | [optional]
 
 ## Example
 

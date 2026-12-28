@@ -6,8 +6,8 @@ HTTPHeader describes a custom header to be used in HTTP probes
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**name** | **str** | The header field name. This will be canonicalized upon output, so case-variant names will be understood as the same header. |
-**value** | **str** | The header field value |
+**name** | **str** | name is the header field name. This will be canonicalized upon output, so case-variant names will be understood as the same header. |
+**value** | **str** | value is the header field value |
 
 ## Example
 

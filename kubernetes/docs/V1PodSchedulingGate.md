@@ -6,7 +6,7 @@ PodSchedulingGate is associated to a Pod to guard its scheduling.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**name** | **str** | Name of the scheduling gate. Each scheduling gate must have a unique name field. |
+**name** | **str** | name of the scheduling gate. Each scheduling gate must have a unique name field. |
 
 ## Example
 

@@ -12,7 +12,7 @@ Name | Type | Description | Notes
 **initiator_name** | **str** | initiatorName is the custom iSCSI Initiator Name. If initiatorName is specified with iscsiInterface simultaneously, new iSCSI interface &lt;target portal&gt;:&lt;volume name&gt; will be created for the connection. | [optional]
 **iqn** | **str** | iqn is Target iSCSI Qualified Name. |
 **iscsi_interface** | **str** | iscsiInterface is the interface Name that uses an iSCSI transport. Defaults to &#39;default&#39; (tcp). | [optional]
-**lun** | **int** | lun is iSCSI Target Lun number. |
+**lun** | **int** | lun is iSCSI Target Lun number. | [optional]
 **portals** | **List[str]** | portals is the iSCSI Target Portal List. The Portal is either an IP or ip_addr:port if the port is other than default (typically TCP ports 860 and 3260). | [optional]
 **read_only** | **bool** | readOnly here will force the ReadOnly setting in VolumeMounts. Defaults to false. | [optional]
 **secret_ref** | [**V1SecretReference**](V1SecretReference.md) |  | [optional]

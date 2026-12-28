@@ -6,7 +6,7 @@ ContainerStateRunning is a running state of a container.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**started_at** | **datetime** | Time at which the container was last (re-)started | [optional]
+**started_at** | **datetime** | startedAt is the time at which the container was last (re-)started | [optional]
 
 ## Example
 

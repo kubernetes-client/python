@@ -6,8 +6,8 @@ ResourceMetricStatus indicates the current value of a resource metric known to K
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**current** | [**V2MetricValueStatus**](V2MetricValueStatus.md) |  |
-**name** | **str** | name is the name of the resource in question. |
+**current** | [**V2MetricValueStatus**](V2MetricValueStatus.md) |  | [optional]
+**name** | **str** | name is the name of the resource in question. | [optional]
 
 ## Example
 

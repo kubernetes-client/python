@@ -6,8 +6,8 @@ ServiceAccountSubject holds detailed information for service-account-kind subjec
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**name** | **str** | &#x60;name&#x60; is the name of matching ServiceAccount objects, or \&quot;*\&quot; to match regardless of name. Required. |
-**namespace** | **str** | &#x60;namespace&#x60; is the namespace of matching ServiceAccount objects. Required. |
+**name** | **str** | name is the name of matching ServiceAccount objects, or \&quot;*\&quot; to match regardless of name. Required. |
+**namespace** | **str** | namespace is the namespace of matching ServiceAccount objects. Required. |
 
 ## Example
 

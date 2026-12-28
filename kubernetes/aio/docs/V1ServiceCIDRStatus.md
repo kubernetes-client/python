@@ -6,7 +6,7 @@ ServiceCIDRStatus describes the current state of the ServiceCIDR.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**conditions** | [**List[V1Condition]**](V1Condition.md) | conditions holds an array of metav1.Condition that describe the state of the ServiceCIDR. Current service state | [optional]
+**conditions** | [**List[MetaV1Condition]**](MetaV1Condition.md) | conditions holds an array of metav1.Condition that describe the state of the ServiceCIDR. Current service state | [optional]
 
 ## Example
 

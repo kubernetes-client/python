@@ -6,8 +6,8 @@ A null or empty node selector term matches no objects. The requirements of them 
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**match_expressions** | [**List[V1NodeSelectorRequirement]**](V1NodeSelectorRequirement.md) | A list of node selector requirements by node&#39;s labels. | [optional]
-**match_fields** | [**List[V1NodeSelectorRequirement]**](V1NodeSelectorRequirement.md) | A list of node selector requirements by node&#39;s fields. | [optional]
+**match_expressions** | [**List[V1NodeSelectorRequirement]**](V1NodeSelectorRequirement.md) | matchExpressions is a list of node selector requirements by node&#39;s labels. | [optional]
+**match_fields** | [**List[V1NodeSelectorRequirement]**](V1NodeSelectorRequirement.md) | matchFields is a list of node selector requirements by node&#39;s fields. | [optional]
 
 ## Example
 

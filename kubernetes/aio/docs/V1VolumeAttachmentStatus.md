@@ -7,7 +7,7 @@ VolumeAttachmentStatus is the status of a VolumeAttachment request.
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **attach_error** | [**V1VolumeError**](V1VolumeError.md) |  | [optional]
-**attached** | **bool** | attached indicates the volume is successfully attached. This field must only be set by the entity completing the attach operation, i.e. the external-attacher. |
+**attached** | **bool** | attached indicates the volume is successfully attached. This field must only be set by the entity completing the attach operation, i.e. the external-attacher. | [optional]
 **attachment_metadata** | **Dict[str, str]** | attachmentMetadata is populated with any information returned by the attach operation, upon successful attach, that must be passed into subsequent WaitForAttach or Mount calls. This field must only be set by the entity completing the attach operation, i.e. the external-attacher. | [optional]
 **detach_error** | [**V1VolumeError**](V1VolumeError.md) |  | [optional]
 

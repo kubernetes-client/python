@@ -6,7 +6,7 @@ ValidatingAdmissionPolicyStatus represents the status of an admission validation
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**conditions** | [**List[V1Condition]**](V1Condition.md) | conditions represent the latest available observations of a policy&#39;s current state. | [optional]
+**conditions** | [**List[MetaV1Condition]**](MetaV1Condition.md) | conditions represent the latest available observations of a policy&#39;s current state. | [optional]
 **observed_generation** | **int** | observedGeneration is the generation observed by the controller. | [optional]
 **type_checking** | [**V1TypeChecking**](V1TypeChecking.md) |  | [optional]
 

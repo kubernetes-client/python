@@ -6,18 +6,18 @@ NodeSystemInfo is a set of ids/uuids to uniquely identify the node.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**architecture** | **str** | The Architecture reported by the node |
-**boot_id** | **str** | Boot ID reported by the node. |
-**container_runtime_version** | **str** | ContainerRuntime Version reported by the node through runtime remote API (e.g. containerd://1.4.2). |
-**kernel_version** | **str** | Kernel Version reported by the node from &#39;uname -r&#39; (e.g. 3.16.0-0.bpo.4-amd64). |
-**kube_proxy_version** | **str** | Deprecated: KubeProxy Version reported by the node. |
-**kubelet_version** | **str** | Kubelet Version reported by the node. |
-**machine_id** | **str** | MachineID reported by the node. For unique machine identification in the cluster this field is preferred. Learn more from man(5) machine-id: http://man7.org/linux/man-pages/man5/machine-id.5.html |
-**operating_system** | **str** | The Operating System reported by the node |
-**os_image** | **str** | OS Image reported by the node from /etc/os-release (e.g. Debian GNU/Linux 7 (wheezy)). |
-**running_in_user_namespace** | **bool** | Whether the node is running in a user namespace. | [optional]
+**architecture** | **str** | architecture reported by the node. |
+**boot_id** | **str** | bootID reported by the node. |
+**container_runtime_version** | **str** | containerRuntimeVersion reported by the node through runtime remote API (e.g. containerd://1.4.2). |
+**kernel_version** | **str** | kernelVersion is kernel Version reported by the node from &#39;uname -r&#39; (e.g. 3.16.0-0.bpo.4-amd64). |
+**kube_proxy_version** | **str** | kubeProxyVersion reported by the node, deprecated. |
+**kubelet_version** | **str** | kubeletVersion reported by the node. |
+**machine_id** | **str** | machineID reported by the node. For unique machine identification in the cluster this field is preferred. Learn more from man(5) machine-id: http://man7.org/linux/man-pages/man5/machine-id.5.html |
+**operating_system** | **str** | operatingSystem reported by the node. |
+**os_image** | **str** | osImage reported by the node from /etc/os-release (e.g. Debian GNU/Linux 7 (wheezy)). |
+**running_in_user_namespace** | **bool** | runningInUserNamespace indicates whether the node is running in a user namespace. | [optional]
 **swap** | [**V1NodeSwapStatus**](V1NodeSwapStatus.md) |  | [optional]
-**system_uuid** | **str** | SystemUUID reported by the node. For unique machine identification MachineID is preferred. This field is specific to Red Hat hosts https://access.redhat.com/documentation/en-us/red_hat_subscription_management/1/html/rhsm/uuid |
+**system_uuid** | **str** | systemUUID reported by the node. For unique machine identification MachineID is preferred. This field is specific to Red Hat hosts https://access.redhat.com/documentation/en-us/red_hat_subscription_management/1/html/rhsm/uuid |
 
 ## Example
 

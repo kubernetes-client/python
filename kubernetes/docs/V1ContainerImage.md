@@ -6,8 +6,8 @@ Describe a container image
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**names** | **List[str]** | Names by which this image is known. e.g. [\&quot;kubernetes.example/hyperkube:v1.0.7\&quot;, \&quot;cloud-vendor.registry.example/cloud-vendor/hyperkube:v1.0.7\&quot;] | [optional]
-**size_bytes** | **int** | The size of the image in bytes. | [optional]
+**names** | **List[str]** | names by which this image is known. e.g. [\&quot;kubernetes.example/hyperkube:v1.0.7\&quot;, \&quot;cloud-vendor.registry.example/cloud-vendor/hyperkube:v1.0.7\&quot;] | [optional]
+**size_bytes** | **int** | sizeBytes is the size of the image in bytes. | [optional]
 
 ## Example
 

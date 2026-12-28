@@ -6,8 +6,8 @@ ContainerStateWaiting is a waiting state of a container.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**message** | **str** | Message regarding why the container is not yet running. | [optional]
-**reason** | **str** | (brief) reason the container is not yet running. | [optional]
+**message** | **str** | message regarding why the container is not yet running. | [optional]
+**reason** | **str** | reason the container is not yet running. | [optional]
 
 ## Example
 

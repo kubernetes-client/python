@@ -6,6 +6,7 @@ SelfSubjectAccessReviewSpec is a description of the access request.  Exactly one
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
+**authorization_options** | [**V1AuthorizationOptions**](V1AuthorizationOptions.md) |  | [optional]
 **non_resource_attributes** | [**V1NonResourceAttributes**](V1NonResourceAttributes.md) |  | [optional]
 **resource_attributes** | [**V1ResourceAttributes**](V1ResourceAttributes.md) |  | [optional]
 

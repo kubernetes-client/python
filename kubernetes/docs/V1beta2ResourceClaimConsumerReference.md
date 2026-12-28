@@ -6,10 +6,10 @@ ResourceClaimConsumerReference contains enough information to let you locate the
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**api_group** | **str** | APIGroup is the group for the resource being referenced. It is empty for the core API. This matches the group in the APIVersion that is used when creating the resources. | [optional]
-**name** | **str** | Name is the name of resource being referenced. |
-**resource** | **str** | Resource is the type of resource being referenced, for example \&quot;pods\&quot;. |
-**uid** | **str** | UID identifies exactly one incarnation of the resource. |
+**api_group** | **str** | apiGroup is the group for the resource being referenced. It is empty for the core API. This matches the group in the APIVersion that is used when creating the resources. | [optional]
+**name** | **str** | name is the name of resource being referenced. |
+**resource** | **str** | resource is the type of resource being referenced, for example \&quot;pods\&quot;. |
+**uid** | **str** | uid identifies exactly one incarnation of the resource. |
 
 ## Example
 

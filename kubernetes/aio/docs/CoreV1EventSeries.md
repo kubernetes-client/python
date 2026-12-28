@@ -6,8 +6,8 @@ EventSeries contain information on series of events, i.e. thing that was/is happ
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**count** | **int** | Number of occurrences in this series up to the last heartbeat time | [optional]
-**last_observed_time** | **datetime** | Time of the last occurrence observed | [optional]
+**count** | **int** | count is the number of occurrences in this series up to the last heartbeat time | [optional]
+**last_observed_time** | **datetime** | lastObservedTime is the time of the last occurrence observed | [optional]
 
 ## Example
 

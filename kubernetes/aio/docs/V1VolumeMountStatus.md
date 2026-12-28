@@ -6,10 +6,10 @@ VolumeMountStatus shows status of volume mounts.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**mount_path** | **str** | MountPath corresponds to the original VolumeMount. |
-**name** | **str** | Name corresponds to the name of the original VolumeMount. |
-**read_only** | **bool** | ReadOnly corresponds to the original VolumeMount. | [optional]
-**recursive_read_only** | **str** | RecursiveReadOnly must be set to Disabled, Enabled, or unspecified (for non-readonly mounts). An IfPossible value in the original VolumeMount must be translated to Disabled or Enabled, depending on the mount result. | [optional]
+**mount_path** | **str** | mountPath corresponds to the original VolumeMount. |
+**name** | **str** | name corresponds to the name of the original VolumeMount. |
+**read_only** | **bool** | readOnly corresponds to the original VolumeMount. | [optional]
+**recursive_read_only** | **str** | recursiveReadOnly must be set to Disabled, Enabled, or unspecified (for non-readonly mounts). An IfPossible value in the original VolumeMount must be translated to Disabled or Enabled, depending on the mount result. | [optional]
 **volume_status** | [**V1VolumeStatus**](V1VolumeStatus.md) |  | [optional]
 
 ## Example

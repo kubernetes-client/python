@@ -6,9 +6,9 @@ LinuxContainerUser represents user identity information in Linux containers
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**gid** | **int** | GID is the primary gid initially attached to the first process in the container |
-**supplemental_groups** | **List[int]** | SupplementalGroups are the supplemental groups initially attached to the first process in the container | [optional]
-**uid** | **int** | UID is the primary uid initially attached to the first process in the container |
+**gid** | **int** | gid is the primary gid initially attached to the first process in the container |
+**supplemental_groups** | **List[int]** | supplementalGroups are the supplemental groups initially attached to the first process in the container | [optional]
+**uid** | **int** | uid is the primary uid initially attached to the first process in the container |
 
 ## Example
 

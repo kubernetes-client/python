@@ -7,7 +7,7 @@ StatefulSetUpdateStrategy indicates the strategy that the StatefulSet controller
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **rolling_update** | [**V1RollingUpdateStatefulSetStrategy**](V1RollingUpdateStatefulSetStrategy.md) |  | [optional]
-**type** | **str** | Type indicates the type of the StatefulSetUpdateStrategy. Default is RollingUpdate. | [optional]
+**type** | **str** | type indicates the type of the StatefulSetUpdateStrategy. Default is RollingUpdate. | [optional]
 
 ## Example
 

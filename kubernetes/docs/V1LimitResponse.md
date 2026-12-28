@@ -7,7 +7,7 @@ LimitResponse defines how to handle requests that can not be executed right now.
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **queuing** | [**V1QueuingConfiguration**](V1QueuingConfiguration.md) |  | [optional]
-**type** | **str** | &#x60;type&#x60; is \&quot;Queue\&quot; or \&quot;Reject\&quot;. \&quot;Queue\&quot; means that requests that can not be executed upon arrival are held in a queue until they can be executed or a queuing limit is reached. \&quot;Reject\&quot; means that requests that can not be executed upon arrival are rejected. Required. |
+**type** | **str** | type is \&quot;Queue\&quot; or \&quot;Reject\&quot;. \&quot;Queue\&quot; means that requests that can not be executed upon arrival are held in a queue until they can be executed or a queuing limit is reached. \&quot;Reject\&quot; means that requests that can not be executed upon arrival are rejected. Required. |
 
 ## Example
 

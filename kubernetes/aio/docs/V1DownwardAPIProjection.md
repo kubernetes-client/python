@@ -6,7 +6,7 @@ Represents downward API info for projecting into a projected volume. Note that t
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**items** | [**List[V1DownwardAPIVolumeFile]**](V1DownwardAPIVolumeFile.md) | Items is a list of DownwardAPIVolume file | [optional]
+**items** | [**List[V1DownwardAPIVolumeFile]**](V1DownwardAPIVolumeFile.md) | items is a list of DownwardAPIVolume file | [optional]
 
 ## Example
 

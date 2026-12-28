@@ -6,8 +6,8 @@ NodeAddress contains information for the node's address.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**address** | **str** | The node address. |
-**type** | **str** | Node address type, one of Hostname, ExternalIP or InternalIP. |
+**address** | **str** | address is the node address. |
+**type** | **str** | type is the node address type, one of Hostname, ExternalIP or InternalIP. |
 
 ## Example
 

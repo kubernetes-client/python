@@ -8,7 +8,7 @@ Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **hard** | **Dict[str, str]** | hard is the set of desired hard limits for each named resource. More info: https://kubernetes.io/docs/concepts/policy/resource-quotas/ | [optional]
 **scope_selector** | [**V1ScopeSelector**](V1ScopeSelector.md) |  | [optional]
-**scopes** | **List[str]** | A collection of filters that must match each object tracked by a quota. If not specified, the quota matches all objects. | [optional]
+**scopes** | **List[str]** | scopes is a collection of filters that must match each object tracked by a quota. If not specified, the quota matches all objects. | [optional]
 
 ## Example
 

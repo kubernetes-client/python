@@ -6,7 +6,7 @@ SelfSubjectRulesReviewSpec defines the specification for SelfSubjectRulesReview.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**namespace** | **str** | namespace to evaluate rules for. Required. | [optional]
+**namespace** | **str** | namespace to evaluate rules for. Required. |
 
 ## Example
 

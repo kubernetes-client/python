@@ -6,7 +6,7 @@ A node selector represents the union of the results of one or more label queries
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**node_selector_terms** | [**List[V1NodeSelectorTerm]**](V1NodeSelectorTerm.md) | Required. A list of node selector terms. The terms are ORed. |
+**node_selector_terms** | [**List[V1NodeSelectorTerm]**](V1NodeSelectorTerm.md) | nodeSelectorTerms is a list of node selector terms. The terms are ORed. Required. A list of node selector terms. The terms are ORed. |
 
 ## Example
 

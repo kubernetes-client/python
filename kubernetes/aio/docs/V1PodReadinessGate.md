@@ -6,7 +6,7 @@ PodReadinessGate contains the reference to a pod condition
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**condition_type** | **str** | ConditionType refers to a condition in the pod&#39;s condition list with matching type. |
+**condition_type** | **str** | conditionType refers to a condition in the pod&#39;s condition list with matching type. |
 
 ## Example
 

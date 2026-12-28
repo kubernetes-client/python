@@ -6,8 +6,8 @@ Sysctl defines a kernel parameter to be set
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**name** | **str** | Name of a property to set |
-**value** | **str** | Value of a property to set |
+**name** | **str** | name of a property to set |
+**value** | **str** | value of a property to set |
 
 ## Example
 

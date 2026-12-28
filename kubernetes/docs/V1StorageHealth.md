@@ -6,7 +6,7 @@ StorageHealth contains storage backend health reported by a CSI driver on a node
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**health_conditions** | [**List[V1StorageHealthCondition]**](V1StorageHealthCondition.md) | healthConditions are the adverse storage backend conditions reported by the CSI driver. At most 16 conditions may be reported. | [optional]
+**health_conditions** | [**List[V1StorageHealthCondition]**](V1StorageHealthCondition.md) | healthConditions are the storage backend conditions reported by the CSI driver. At most 16 conditions may be reported. An empty list means the CSI driver either does not support storage health or has not reported it yet. If the driver supports storage health and its storage backend is healthy, the kubelet reports a StorageHealthy condition. | [optional]
 **name** | **str** | name is the CSI driver name, matching CSINodeDriver.name. |
 
 ## Example

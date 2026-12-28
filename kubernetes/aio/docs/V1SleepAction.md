@@ -6,7 +6,7 @@ SleepAction describes a \"sleep\" action.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**seconds** | **int** | Seconds is the number of seconds to sleep. |
+**seconds** | **int** | seconds is the number of seconds to sleep. |
 
 ## Example
 

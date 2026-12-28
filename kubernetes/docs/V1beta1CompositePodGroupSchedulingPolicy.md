@@ -1,12 +1,12 @@
 # V1beta1CompositePodGroupSchedulingPolicy
 
-CompositePodGroupSchedulingPolicy defines the scheduling configuration for a CompositePodGroup. Exactly one policy must be set.
+CompositePodGroupSchedulingPolicy defines the scheduling configuration for a CompositePodGroup. Exactly one policy must be set. The policy is chosen at creation time by setting either the Basic or Gang field. The CompositePodGroup may not change policy after creation. Fields within chosen policy may be updated after creation when their individual fields allow it.
 
 ## Properties
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**basic** | **object** | basic specifies that the groups of this composite group should be scheduled independently. This field is immutable. | [optional]
+**basic** | **object** | basic specifies that the groups of this composite group should be scheduled independently. Setting this field at group creation time opts this group to basic scheduling; this field cannot be changed afterward. | [optional]
 **gang** | [**V1beta1CompositeGangSchedulingPolicy**](V1beta1CompositeGangSchedulingPolicy.md) |  | [optional]
 
 ## Example

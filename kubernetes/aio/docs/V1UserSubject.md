@@ -6,7 +6,7 @@ UserSubject holds detailed information for user-kind subject.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**name** | **str** | &#x60;name&#x60; is the username that matches, or \&quot;*\&quot; to match all usernames. Required. |
+**name** | **str** | name is the username that matches, or \&quot;*\&quot; to match all usernames. Required. |
 
 ## Example
 

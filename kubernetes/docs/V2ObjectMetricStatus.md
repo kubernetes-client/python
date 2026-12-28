@@ -6,9 +6,9 @@ ObjectMetricStatus indicates the current value of a metric describing a kubernet
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**current** | [**V2MetricValueStatus**](V2MetricValueStatus.md) |  |
-**described_object** | [**V2CrossVersionObjectReference**](V2CrossVersionObjectReference.md) |  |
-**metric** | [**V2MetricIdentifier**](V2MetricIdentifier.md) |  |
+**current** | [**V2MetricValueStatus**](V2MetricValueStatus.md) |  | [optional]
+**described_object** | [**V2CrossVersionObjectReference**](V2CrossVersionObjectReference.md) |  | [optional]
+**metric** | [**V2MetricIdentifier**](V2MetricIdentifier.md) |  | [optional]
 
 ## Example
 

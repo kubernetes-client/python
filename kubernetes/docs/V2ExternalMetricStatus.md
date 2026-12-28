@@ -6,8 +6,8 @@ ExternalMetricStatus indicates the current value of a global metric not associat
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**current** | [**V2MetricValueStatus**](V2MetricValueStatus.md) |  |
-**metric** | [**V2MetricIdentifier**](V2MetricIdentifier.md) |  |
+**current** | [**V2MetricValueStatus**](V2MetricValueStatus.md) |  | [optional]
+**metric** | [**V2MetricIdentifier**](V2MetricIdentifier.md) |  | [optional]
 
 ## Example
 

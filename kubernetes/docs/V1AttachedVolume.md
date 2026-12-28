@@ -6,8 +6,8 @@ AttachedVolume describes a volume attached to a node
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**device_path** | **str** | DevicePath represents the device path where the volume should be available |
-**name** | **str** | Name of the attached volume |
+**device_path** | **str** | devicePath represents the path where the attached volume is available on the node. On Linux nodes, this is the host block-device node (e.g. /dev/xvdX) that the kubelet uses to mount and format the volume. On Windows nodes there is no /dev device tree, so this carries the CSI VolumeID (the attach identity reported by the CSI driver) instead of a device path. |
+**name** | **str** | name of the attached volume |
 
 ## Example
 

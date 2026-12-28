@@ -6,8 +6,8 @@ CounterSet defines a named set of counters that are available to be used by devi
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**counters** | [**Dict[str, V1beta2Counter]**](V1beta2Counter.md) | Counters defines the set of counters for this CounterSet The name of each counter must be unique in that set and must be a DNS label.  The maximum number of counters is 32. |
-**name** | **str** | Name defines the name of the counter set. It must be a DNS label. |
+**counters** | [**Dict[str, V1beta2Counter]**](V1beta2Counter.md) | counters defines the set of counters for this CounterSet The name of each counter must be unique in that set and must be a DNS label.  The maximum number of counters is 32. |
+**name** | **str** | name defines the name of the counter set. It must be a DNS label. |
 
 ## Example
 

@@ -1,12 +1,13 @@
 # V1Counter
 
-Counter describes a quantity associated with a device.
+Counter describes a quantity that is available in a counter set.
 
 ## Properties
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**value** | **str** | Value defines how much of a certain device counter is available. |
+**consumption_policy** | [**V1CapacityRequestPolicy**](V1CapacityRequestPolicy.md) |  | [optional]
+**value** | **str** | value defines how much of a certain device counter is available. |
 
 ## Example
 

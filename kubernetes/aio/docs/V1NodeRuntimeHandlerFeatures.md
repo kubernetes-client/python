@@ -6,8 +6,9 @@ NodeRuntimeHandlerFeatures is a set of features implemented by the runtime handl
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**recursive_read_only_mounts** | **bool** | RecursiveReadOnlyMounts is set to true if the runtime handler supports RecursiveReadOnlyMounts. | [optional]
-**user_namespaces** | **bool** | UserNamespaces is set to true if the runtime handler supports UserNamespaces, including for volumes. | [optional]
+**cgroup_namespaces** | **bool** | cgroupNamespaces is set to true if the runtime handler supports specifying whether to use the host cgroup namespace for privileged and non-privileged containers. | [optional]
+**recursive_read_only_mounts** | **bool** | recursiveReadOnlyMounts is set to true if the runtime handler supports RecursiveReadOnlyMounts. | [optional]
+**user_namespaces** | **bool** | userNamespaces is set to true if the runtime handler supports UserNamespaces, including for volumes. | [optional]
 
 ## Example
 

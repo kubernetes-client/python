@@ -6,8 +6,9 @@ SubjectAccessReviewStatus
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**allowed** | **bool** | allowed is required. True if the action would be allowed, false otherwise. |
-**denied** | **bool** | denied is optional. True if the action would be denied, otherwise false. If both allowed is false and denied is false, then the authorizer has no opinion on whether to authorize the action. Denied may not be true if Allowed is true. | [optional]
+**allowed** | **bool** | allowed is true if the action would be allowed, false otherwise. allowed&#x3D;true is mutually exclusive with denied&#x3D;true and conditionalDecision !&#x3D; nil. | [optional]
+**conditional_decision** | [**V1ConditionsAwareDecision**](V1ConditionsAwareDecision.md) |  | [optional]
+**denied** | **bool** | denied is optional. True if the action would be denied, otherwise false If allowed is false, denied is false, and conditionalDecision is unset, then the authorizer has no opinion on whether to authorize the action. denied&#x3D;true is mutually exclusive with allowed&#x3D;true and conditionalDecision !&#x3D; nil. | [optional]
 **evaluation_error** | **str** | evaluationError is an indication that some error occurred during the authorization check. It is entirely possible to get an error and be able to continue determine authorization status in spite of it. For instance, RBAC can be missing a role, but enough roles are still present and bound to reason about the request. | [optional]
 **reason** | **str** | reason is optional.  It indicates why a request was allowed or denied. | [optional]
 

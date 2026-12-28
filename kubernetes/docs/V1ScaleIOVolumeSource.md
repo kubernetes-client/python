@@ -10,12 +10,12 @@ Name | Type | Description | Notes
 **gateway** | **str** | gateway is the host address of the ScaleIO API Gateway. |
 **protection_domain** | **str** | protectionDomain is the name of the ScaleIO Protection Domain for the configured storage. | [optional]
 **read_only** | **bool** | readOnly Defaults to false (read/write). ReadOnly here will force the ReadOnly setting in VolumeMounts. | [optional]
-**secret_ref** | [**V1LocalObjectReference**](V1LocalObjectReference.md) |  |
+**secret_ref** | [**V1LocalObjectReference**](V1LocalObjectReference.md) |  | [optional]
 **ssl_enabled** | **bool** | sslEnabled Flag enable/disable SSL communication with Gateway, default false | [optional]
 **storage_mode** | **str** | storageMode indicates whether the storage for a volume should be ThickProvisioned or ThinProvisioned. Default is ThinProvisioned. | [optional]
 **storage_pool** | **str** | storagePool is the ScaleIO Storage Pool associated with the protection domain. | [optional]
 **system** | **str** | system is the name of the storage system as configured in ScaleIO. |
-**volume_name** | **str** | volumeName is the name of a volume already created in the ScaleIO system that is associated with this volume source. | [optional]
+**volume_name** | **str** | volumeName is the name of a volume already created in the ScaleIO system that is associated with this volume source. |
 
 ## Example
 

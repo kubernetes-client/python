@@ -1,16 +1,16 @@
 # V1StorageHealthCondition
 
-StorageHealthCondition represents an adverse health condition reported by a CSI driver for its storage backend on a node.
+StorageHealthCondition represents a health condition reported by a CSI driver for its storage backend on a node.
 
 ## Properties
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **access_mode** | **str** | accessMode is the access mode affected. Nil means all access modes are affected. | [optional]
-**last_transition_time** | **datetime** | lastTransitionTime is when this condition first appeared at its current state. | [optional]
-**message** | **str** | message is a human-readable description. Maximum permitted length of a message is 1024 characters. | [optional]
-**reason** | **str** | reason is a brief CamelCase machine-parseable reason. Maximum permitted length of a reason is 256 characters. |
-**status** | **str** | status is the health status category. One of \&quot;StorageUnreachable\&quot;, \&quot;StorageDegraded\&quot;. |
+**last_transition_time** | **datetime** | lastTransitionTime is when this condition first appeared at its current state. lastTransitionTime remains unchanged when only the message changes. | [optional]
+**message** | **str** | message is a human-readable description. Maximum permitted length of a message is 1024 bytes. | [optional]
+**reason** | **str** | reason is a brief CamelCase machine-parseable reason. Maximum permitted length of a reason is 256 bytes. |
+**status** | **str** | status is the health status category. Possible values are: - \&quot;StorageHealthUnknown\&quot;: the driver reported an unknown health status, or a status Kubernetes does not recognize; the backend must not be considered healthy. - \&quot;StorageUnreachable\&quot;: the storage backend is unreachable. - \&quot;StorageDegraded\&quot;: the storage backend is functioning with reduced capability. - \&quot;StorageHealthy\&quot;: the storage backend is healthy as seen from this node.  Additional values may be introduced as the CSI specification evolves. Writers that do not recognize a status may classify it as StorageHealthUnknown. Readers that do not recognize a status must use it only for health reporting and observability. |
 **volume_mode** | **str** | volumeMode is the volume mode affected. Nil means both are affected. | [optional]
 
 ## Example

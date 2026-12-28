@@ -6,7 +6,7 @@ ServiceStatus represents the current status of a service.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**conditions** | [**List[V1Condition]**](V1Condition.md) | Current service state | [optional]
+**conditions** | [**List[MetaV1Condition]**](MetaV1Condition.md) | Current service state | [optional]
 **load_balancer** | [**V1LoadBalancerStatus**](V1LoadBalancerStatus.md) |  | [optional]
 
 ## Example

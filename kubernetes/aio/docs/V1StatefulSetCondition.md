@@ -6,11 +6,11 @@ StatefulSetCondition describes the state of a statefulset at a certain point.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**last_transition_time** | **datetime** | Last time the condition transitioned from one status to another. | [optional]
-**message** | **str** | A human readable message indicating details about the transition. | [optional]
-**reason** | **str** | The reason for the condition&#39;s last transition. | [optional]
-**status** | **str** | Status of the condition, one of True, False, Unknown. | [optional]
-**type** | **str** | Type of statefulset condition. | [optional]
+**last_transition_time** | **datetime** | lastTransitionTime is the last time the condition transitioned from one status to another. | [optional]
+**message** | **str** | message is a human readable string indicating details about the transition. | [optional]
+**reason** | **str** | reason for the condition&#39;s last transition. | [optional]
+**status** | **str** | status of the condition, one of True, False, Unknown. | [optional]
+**type** | **str** | type of statefulset condition. | [optional]
 
 ## Example
 

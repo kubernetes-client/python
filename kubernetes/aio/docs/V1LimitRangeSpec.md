@@ -6,7 +6,7 @@ LimitRangeSpec defines a min/max usage limit for resources that match on kind.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**limits** | [**List[V1LimitRangeItem]**](V1LimitRangeItem.md) | Limits is the list of LimitRangeItem objects that are enforced. |
+**limits** | [**List[V1LimitRangeItem]**](V1LimitRangeItem.md) | limits is the list of LimitRangeItem objects that are enforced. |
 
 ## Example
 
