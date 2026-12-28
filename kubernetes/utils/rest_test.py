@@ -232,7 +232,7 @@ class BatchJobContentTypeTest(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), _RecordingHandler)
         self.server.requests = []
-        self.server.response_body = b'{}'
+        self.server.response_body = json.dumps(JOB_BODY).encode()
         self.server.response_status = 201
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
