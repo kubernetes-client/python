@@ -361,7 +361,7 @@ class LazyDiscoverer(Discoverer):
         items = [prefix, group, api_version, kind, kwargs]
         return list(map(lambda x: x or '*', items))
 
-    async def __aiter__(self) -> AsyncIterator[Any]:
+    async def __aiter__(self) -> AsyncIterator[list[Resource | ResourceList]]:
         resources = cast(dict[str, Any], self.__resources)
         for prefix, groups in resources.items():
             for group, versions in groups.items():
@@ -372,7 +372,7 @@ class LazyDiscoverer(Discoverer):
                             prefix, group, version, rg.preferred)
                         self._cache['resources'][prefix][group][version] = rg
                         self.__update_cache = True
-                    for resource in rg.resources:
+                    for _, resource in rg.resources.items():
                         yield resource
         self.__maybe_write_cache()
 
@@ -468,8 +468,8 @@ class EagerDiscoverer(Discoverer):
         resources_by_prefix = cast(dict[str, Any], self.__resources)
         for _, groups in resources_by_prefix.items():
             for _, versions in groups.items():
-                for _, resources in versions.items():
-                    for _, resource in resources.items():
+                for _, rg in versions.items():
+                    for _, resource in rg.resources.items():
                         yield resource
 
 

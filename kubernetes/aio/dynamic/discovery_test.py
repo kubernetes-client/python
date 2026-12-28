@@ -172,6 +172,19 @@ class TestDiscovererLookup(unittest.IsolatedAsyncioTestCase):
 
         await self.each_client(check)
 
+    async def test_iterate(self):
+        async def check(client):
+            if isinstance(client.resources, LazyDiscoverer):
+                kinds = [found async for found in client.resources]
+            else:
+                kinds = list(client.resources)
+            self.assertEqual(
+                {'Pod', 'PodList', 'Node', 'NodeList', 'Endpoints', 'EndpointsList',
+                 'Template', 'TemplateList', 'List'},
+                {resource.kind for found in kinds for resource in found})
+
+        await self.each_client(check)
+
 
 if __name__ == '__main__':
     unittest.main()
