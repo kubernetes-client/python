@@ -92,7 +92,7 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
         number = quantity[:-1]
         suffix = quantity[-1:]
 
-    if suffix is not None and not _PLAIN_DECIMAL_RE.fullmatch(number.strip()):
+    if suffix is not None and not _PLAIN_DECIMAL_RE.fullmatch(str(number).strip()):
         raise ValueError("Invalid number format: {}".format(number))
 
     try:
