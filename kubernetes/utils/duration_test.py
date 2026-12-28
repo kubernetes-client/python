@@ -72,6 +72,7 @@ class DurationTest(unittest.TestCase):
             "2562047h47m16.854775500s": datetime.timedelta(microseconds=9223372036854775),
             "2562047h47m16.854775807s": datetime.timedelta(microseconds=9223372036854775),
             "-2562047h47m16.854775807s": datetime.timedelta(microseconds=-9223372036854775),
+            "-2562047h47m16.854775808s": datetime.timedelta(microseconds=-9223372036854775),
         }
         for value, expected in cases.items():
             with self.subTest(value=value):
@@ -149,7 +150,9 @@ class DurationTest(unittest.TestCase):
 
     def test_rejects_invalid_durations(self):
         for value in ["abc", "1", "1x", "", "1d", "1h 2m", "1h-2m", "2562048h",
-                      "\u0661s", "99999999999h", "1" + "0" * 310 + "h"]:
+                      "\u0661s", "99999999999h", "1" + "0" * 310 + "h",
+                      "2562047h47m16.854775808s",
+                      "-2562047h47m16.854775809s"]:
             with self.subTest(value=value):
                 with self.assertRaises(ValidationError):
                     Spec(ttl=value)
