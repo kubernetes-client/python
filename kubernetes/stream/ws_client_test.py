@@ -250,6 +250,55 @@ class WSClientMultiFrameReadTest(unittest.TestCase):
             self.assertEqual(client._channels.get(STDOUT_CHANNEL),
                              'firstsecond')
 
+    def test_update_drains_frames_already_decrypted_by_tls(self):
+        """Verify update() drains frames a TLS socket already decrypted.
+
+        An SSL socket decrypts a whole record at a time, so the frames after
+        the first one can sit in the TLS buffer with nothing left on the raw
+        socket for poll() to report. Reading only the first of them truncated
+        the output of a single update() on an https connection."""
+
+        class FakeSSLSocket:
+            def __init__(self):
+                self.pending_calls = 0
+
+            def pending(self):
+                # The second frame is already decrypted and waiting.
+                self.pending_calls += 1
+                return 1 if self.pending_calls <= 2 else 0
+
+            def fileno(self):
+                return 10
+
+        with patch.object(ssl, 'SSLSocket', FakeSSLSocket), \
+                patch('select.POLLIN', 1, create=True), \
+                patch('select.poll', create=True) as mock_poll, \
+                patch('select.select') as mock_select:
+            # The raw socket never reports readable: the bytes are in the
+            # TLS layer, not in the kernel buffer.
+            mock_poll.return_value.poll.return_value = []
+            mock_select.return_value = ([], [], [])
+
+            frame1 = MagicMock()
+            frame1.data = bytes([STDOUT_CHANNEL]) + b'first'
+            frame2 = MagicMock()
+            frame2.data = bytes([STDOUT_CHANNEL]) + b'second'
+
+            mock_ws = MagicMock()
+            mock_ws.subprotocol = V5_CHANNEL_PROTOCOL
+            mock_ws.connected = True
+            mock_ws.sock = FakeSSLSocket()
+            mock_ws.recv_data_frame.side_effect = [
+                (websocket.ABNF.OPCODE_BINARY, frame1),
+                (websocket.ABNF.OPCODE_BINARY, frame2)]
+
+            client = self._make_client(mock_ws)
+            client.update(timeout=0)
+
+            self.assertEqual(mock_ws.recv_data_frame.call_count, 2)
+            self.assertEqual(client._channels.get(STDOUT_CHANNEL),
+                             'firstsecond')
+
     def test_update_stops_draining_on_close_frame(self):
         """Verify the drain loop terminates when a close frame arrives"""
         with patch('select.POLLIN', 1, create=True), \
@@ -766,9 +815,12 @@ class WSClientUpdateTest(unittest.TestCase):
             mock_ws = MagicMock()
             mock_ws.subprotocol = V4_CHANNEL_PROTOCOL
             mock_ws.connected = True
-            # A decrypted frame is waiting inside the SSL socket.
+            # A decrypted frame is waiting inside the SSL socket. pending()
+            # drains to 0 once that frame has been read, so the loop in
+            # update() ends instead of finding the same frame forever.
             mock_ws.sock = MagicMock(spec=ssl.SSLSocket)
-            mock_ws.sock.pending.return_value = 6
+            pending = iter([6, 0])
+            mock_ws.sock.pending.side_effect = lambda: next(pending, 0)
             frame = MagicMock()
             frame.data = bytes([STDOUT_CHANNEL]) + b'hello'
             mock_ws.recv_data_frame.return_value = (websocket.ABNF.OPCODE_BINARY, frame)
