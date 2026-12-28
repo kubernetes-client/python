@@ -98,6 +98,16 @@ class DiscovererTest(unittest.TestCase):
 
         self.each_client(check)
 
+    def test_iterate(self):
+        def check(client):
+            kinds = list(client.resources)
+            self.assertEqual(
+                {'Pod', 'PodList', 'Node', 'NodeList', 'Endpoints', 'EndpointsList',
+                 'Template', 'TemplateList', 'List'},
+                {resource.kind for found in kinds for resource in found})
+
+        self.each_client(check)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -442,8 +442,8 @@ class EagerDiscoverer(Discoverer):
     def __iter__(self) -> Iterator[list[Resource | ResourceList]]:
         for _, groups in self.__resources.items():
             for _, versions in groups.items():
-                for _, resources in versions.items():
-                    for _, resource in resources.items():
+                for _, rg in versions.items():
+                    for _, resource in rg.resources.items():
                         yield resource
 
 
