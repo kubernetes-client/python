@@ -8,6 +8,7 @@ Subpackages
    :maxdepth: 4
 
    kubernetes.aio
+   kubernetes.base
    kubernetes.client
    kubernetes.config
    kubernetes.dynamic

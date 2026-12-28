@@ -12,6 +12,7 @@ Submodules
    kubernetes.aio.e2e_test.test_apply_patch
    kubernetes.aio.e2e_test.test_batch
    kubernetes.aio.e2e_test.test_dynamic_client
+   kubernetes.aio.e2e_test.test_exec
 
 Module contents
 ---------------
