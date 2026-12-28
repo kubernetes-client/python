@@ -20,6 +20,8 @@ import threading
 import time
 from http import HTTPStatus
 
+import urllib3
+
 from .electionconfig import Config
 from .leaderelectionrecord import LeaderElectionRecord
 
@@ -175,9 +177,19 @@ class LeaderElection:
         now_timestamp = time.time()
         now = datetime.datetime.fromtimestamp(now_timestamp)
 
-        # Check if lock is created
-        lock_result = self.election_config.lock.get(self.election_config.lock.name,
-                                                    self.election_config.lock.namespace)
+        # Check if lock is created. A transport error raised by the lock, such
+        # as a refused connection while the API server restarts, fails only
+        # this attempt, as an error returned by the lock does. An invalid URL
+        # in the configuration is not a transport error and propagates.
+        try:
+            lock_result = self.election_config.lock.get(self.election_config.lock.name,
+                                                        self.election_config.lock.namespace)
+        except urllib3.exceptions.LocationValueError:
+            raise
+        except urllib3.exceptions.HTTPError as e:
+            logger.info("Error retrieving resource lock {} as {!r}".format(
+                self.election_config.lock.name, e))
+            return False
 
         # create a default Election record for this candidate
         leader_election_record = LeaderElectionRecord(self.election_config.lock.identity,
@@ -206,9 +218,16 @@ class LeaderElection:
                 return False
 
             logger.info("{} is trying to create a lock".format(leader_election_record.holder_identity))
-            create_status = self.election_config.lock.create(name=self.election_config.lock.name,
-                                                             namespace=self.election_config.lock.namespace,
-                                                             election_record=leader_election_record)
+            try:
+                create_status = self.election_config.lock.create(name=self.election_config.lock.name,
+                                                                 namespace=self.election_config.lock.namespace,
+                                                                 election_record=leader_election_record)
+            except urllib3.exceptions.LocationValueError:
+                raise
+            except urllib3.exceptions.HTTPError as e:
+                logger.info("{} Failed to create lock as {!r}".format(
+                    leader_election_record.holder_identity, e))
+                return False
 
             if create_status is False:
                 logger.info("{} Failed to create lock".format(leader_election_record.holder_identity))
@@ -260,9 +279,16 @@ class LeaderElection:
 
     def update_lock(self, leader_election_record: LeaderElectionRecord) -> bool:
         # Update object with latest election record
-        update_status = self.election_config.lock.update(self.election_config.lock.name,
-                                                         self.election_config.lock.namespace,
-                                                         leader_election_record)
+        try:
+            update_status = self.election_config.lock.update(self.election_config.lock.name,
+                                                             self.election_config.lock.namespace,
+                                                             leader_election_record)
+        except urllib3.exceptions.LocationValueError:
+            raise
+        except urllib3.exceptions.HTTPError as e:
+            logger.info("{} failed to acquire lease as {!r}".format(
+                leader_election_record.holder_identity, e))
+            return False
 
         if update_status is False:
             logger.info("{} failed to acquire lease".format(leader_election_record.holder_identity))

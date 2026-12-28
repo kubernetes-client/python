@@ -24,6 +24,7 @@ import sys
 import time
 import pytest
 from unittest.mock import patch
+from urllib3.exceptions import LocationParseError, ProtocolError
 
 thread_lock = threading.RLock()
 
@@ -291,17 +292,17 @@ class LeaderElectionTest(unittest.TestCase):
         self.assertEqual([True], acquired)
         self.assertEqual(1, lock.max_in_flight)
 
-    """Expected behavior, unchanged: an error raised by the lock while
-    renewing still propagates out of run()."""
+    """Expected behavior, unchanged: an error other than a transport error
+    raised by the lock while renewing still propagates out of run()."""
     def test_run_raises_renew_error(self):
-        lock = HangingRenewLock(error=ConnectionError("connection reset"))
+        lock = HangingRenewLock(error=TypeError("bug in custom lock"))
         election = make_election(lock)
         raised = []
 
         def run():
             try:
                 election.run()
-            except ConnectionError as e:
+            except TypeError as e:
                 raised.append(e)
 
         runner = threading.Thread(target=run, daemon=True)
@@ -309,6 +310,54 @@ class LeaderElectionTest(unittest.TestCase):
         runner.join(10)
 
         self.assertEqual([lock.error], raised)
+
+    """Expected behavior: a transport error raised by the lock while
+    renewing, such as a refused connection while the API server restarts,
+    fails that attempt. The leader keeps retrying until renew_deadline
+    (1.5s), then stops leading before the lease (4s) expires."""
+    def test_stops_leading_at_renew_deadline_when_renew_raises(self):
+        stopped = threading.Event()
+        lock = HangingRenewLock(error=ProtocolError("Connection aborted."))
+        election = make_election(lock, stopped.set)
+        runner = threading.Thread(target=election.run, daemon=True)
+        runner.start()
+
+        self.assertTrue(stopped.wait(10), "leader did not stop leading")
+        elapsed = time.monotonic() - lock.written_at
+        self.assertGreater(elapsed, 1, "leader did not retry")
+        self.assertLess(elapsed, 4)
+        runner.join(1)
+        self.assertFalse(runner.is_alive(), "run() did not return")
+
+    """Expected behavior: a transport error raised by the lock fails only
+    that attempt, so a follower retries and becomes the leader. Any other
+    error, such as a bug in a custom lock or an invalid host in the
+    configuration, still propagates out of acquire()."""
+    def test_acquire_retries_only_after_lock_transport_error(self):
+        held = LeaderElectionRecord("candidate", "4", "then", "then")
+        for method, record in (("get", None), ("create", None),
+                               ("update", held)):
+            for error in (TypeError("bug in custom lock"),
+                          LocationParseError("127.0.0.1:99999")):
+                with self.subTest(method=method, error=type(error).__name__):
+                    lock = FailOnceLock(method, error, record)
+                    with self.assertRaises(type(error)):
+                        make_election(lock).acquire()
+
+            with self.subTest(method=method, error="ProtocolError"):
+                error = ProtocolError("Connection aborted.")
+                lock = FailOnceLock(method, error, record)
+                election = make_election(lock)
+                acquired = []
+                follower = threading.Thread(
+                    target=lambda: acquired.append(election.acquire()),
+                    daemon=True)
+                follower.start()
+                follower.join(10)
+
+                self.assertEqual([True], acquired)
+                self.assertIsNone(lock.error, "the lock did not raise")
+                self.assertEqual("candidate", lock.written.holder_identity)
 
     """Expected behavior: if a renew thread cannot be started, the error is
     raised and a later election on the same lock is not blocked by it."""
@@ -526,6 +575,31 @@ class HangingRenewLock(RecordingLock):
         self.record = updated_record
         self.written_at = time.monotonic()
         return True
+
+
+class FailOnceLock(RecordingLock):
+    """Raises error from the first call to the named method."""
+    def __init__(self, method, error, record=None):
+        super().__init__("candidate", record)
+        self.method = method
+        self.error = error
+
+    def fail_once(self, method):
+        if method == self.method and self.error is not None:
+            error, self.error = self.error, None
+            raise error
+
+    def get(self, name, namespace):
+        self.fail_once("get")
+        return super().get(name, namespace)
+
+    def create(self, name, namespace, election_record):
+        self.fail_once("create")
+        return super().create(name, namespace, election_record)
+
+    def update(self, name, namespace, updated_record):
+        self.fail_once("update")
+        return super().update(name, namespace, updated_record)
 
 
 def make_election(lock, onstopped_leading=lambda: None):
