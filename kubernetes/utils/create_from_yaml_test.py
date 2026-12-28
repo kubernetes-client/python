@@ -91,6 +91,21 @@ class TestCreateFromDict(unittest.TestCase):
         self.assertEqual(create.call_args.args[1], resource)
 
 
+class TestCreateFromYamlFile(unittest.TestCase):
+
+    def test_manifest_is_read_as_utf8(self):
+        with tempfile.TemporaryDirectory() as yaml_dir:
+            yaml_file = os.path.join(yaml_dir, 'configmap.yaml')
+            with open(yaml_file, 'w', encoding='utf-8') as f:
+                f.write('apiVersion: v1\nkind: ConfigMap\n'
+                        'metadata: {name: x}\ndata: {greeting: caf\u00e9}\n')
+            with mock.patch.object(
+                    create_from_yaml_module, 'create_from_yaml_single_item') as create:
+                create_from_yaml_module.create_from_yaml(None, yaml_file)
+        self.assertEqual(
+            {'greeting': 'caf\u00e9'}, create.call_args.args[1]['data'])
+
+
 def config_map(**metadata):
     return {
         'apiVersion': 'v1',
