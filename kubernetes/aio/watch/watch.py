@@ -248,7 +248,7 @@ class Watch(object):
             line = line.decode('utf8')
 
             # Special case for faster log streaming
-            if self.return_type == 'str':
+            if self.return_type in ('str', str):
                 if line == '':
                     # end of log
                     raise StopAsyncIteration
