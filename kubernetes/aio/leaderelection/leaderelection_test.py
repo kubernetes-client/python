@@ -364,6 +364,43 @@ class LeaderElectionTest(IsolatedAsyncioTestCase):
         self.assertGreater(elapsed, config.renew_deadline - 0.5)
         self.assertLess(elapsed, config.lease_duration)
 
+    async def test_leader_stops_when_onstarted_leading_raises(self) -> None:
+        """The callback's error is logged even if the lease is then lost."""
+        for renewed in (True, False):
+            with self.subTest(renewed=renewed):
+                error = RuntimeError("onstarted_leading failed")
+                leadership_history = []
+
+                async def on_renew():
+                    # If never refused, only the failed callback can end run().
+                    return renewed
+
+                async def on_started_leading():
+                    leadership_history.append("start leading")
+                    raise error
+
+                async def on_stopped_leading():
+                    leadership_history.append("stop leading")
+
+                config = electionconfig.Config(
+                    lock=RenewHookLock(on_renew),
+                    lease_duration=2,
+                    renew_deadline=1.5,
+                    retry_period=1,
+                    onstarted_leading=on_started_leading,
+                    onstopped_leading=on_stopped_leading,
+                )
+
+                with self.assertLogs(leaderelection.logger, "ERROR") as logs:
+                    await asyncio.wait_for(
+                        leaderelection.LeaderElection(config).run(), 10
+                    )
+
+                self.assert_history(
+                    leadership_history, ["start leading", "stop leading"]
+                )
+                self.assertEqual([r.exc_info[1] for r in logs.records], [error])
+
     async def test_follower_retries_after_lock_raises(self) -> None:
         """Transport errors while acquiring are retried, not ending run()."""
         failed = []
