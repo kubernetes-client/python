@@ -199,6 +199,8 @@ def format_quantity(
         raise ValueError(f"Invalid quantize: {quantize}")
 
     if not suffix:
+        if quantize is not None:
+            quantity_value = quantity_value.quantize(quantize)
         return format(quantity_value, "f")
 
     if len(suffix) == 2 and suffix.endswith("i"):
