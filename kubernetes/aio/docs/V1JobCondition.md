@@ -6,12 +6,12 @@ JobCondition describes current state of a job.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**last_probe_time** | **datetime** | Last time the condition was checked. | [optional]
-**last_transition_time** | **datetime** | Last time the condition transit from one status to another. | [optional]
-**message** | **str** | Human readable message indicating details about last transition. | [optional]
-**reason** | **str** | (brief) reason for the condition&#39;s last transition. | [optional]
-**status** | **str** | Status of the condition, one of True, False, Unknown. |
-**type** | **str** | Type of job condition, Complete or Failed. |
+**last_probe_time** | **datetime** | lastProbeTime is the last time the condition was checked. | [optional]
+**last_transition_time** | **datetime** | lastTransitionTime is the last time the condition transit from one status to another. | [optional]
+**message** | **str** | message is human readable message indicating details about last transition. | [optional]
+**reason** | **str** | reason is the brief reason for the condition&#39;s last transition. | [optional]
+**status** | **str** | status is the status of the condition, one of True, False, Unknown. | [optional]
+**type** | **str** | type is the type of job condition, Complete or Failed. | [optional]
 
 ## Example
 

@@ -6,7 +6,7 @@ NodeFeatures describes the set of features implemented by the CRI implementation
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**supplemental_groups_policy** | **bool** | SupplementalGroupsPolicy is set to true if the runtime supports SupplementalGroupsPolicy and ContainerUser. | [optional]
+**supplemental_groups_policy** | **bool** | supplementalGroupsPolicy is set to true if the runtime supports SupplementalGroupsPolicy and ContainerUser. | [optional]
 
 ## Example
 

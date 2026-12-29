@@ -6,8 +6,8 @@ A topology selector requirement is a selector that matches given label. This is 
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**key** | **str** | The label key that the selector applies to. |
-**values** | **List[str]** | An array of string values. One value must match the label to be selected. Each entry in Values is ORed. |
+**key** | **str** | key is the label key that the selector applies to. |
+**values** | **List[str]** | values is an array of string values. One value must match the label to be selected. Each entry in values is ORed. |
 
 ## Example
 

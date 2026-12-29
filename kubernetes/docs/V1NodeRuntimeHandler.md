@@ -7,7 +7,7 @@ NodeRuntimeHandler is a set of runtime handler information.
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **features** | [**V1NodeRuntimeHandlerFeatures**](V1NodeRuntimeHandlerFeatures.md) |  | [optional]
-**name** | **str** | Runtime handler name. Empty for the default runtime handler. | [optional]
+**name** | **str** | name is the runtime handler name. Empty for the default runtime handler. | [optional]
 
 ## Example
 

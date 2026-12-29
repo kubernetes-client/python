@@ -6,7 +6,7 @@ A scope selector represents the AND of the selectors represented by the scoped-r
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**match_expressions** | [**List[V1ScopedResourceSelectorRequirement]**](V1ScopedResourceSelectorRequirement.md) | A list of scope selector requirements by scope of the resources. | [optional]
+**match_expressions** | [**List[V1ScopedResourceSelectorRequirement]**](V1ScopedResourceSelectorRequirement.md) | matchExpressions is a list of scope selector requirements by scope of the resources. | [optional]
 
 ## Example
 

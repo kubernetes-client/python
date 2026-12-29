@@ -6,7 +6,7 @@ ImageVolumeStatus represents the image-based volume status.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**image_ref** | **str** | ImageRef is the digest of the image used for this volume. It should have a value that&#39;s similar to the pod&#39;s status.containerStatuses[i].imageID. The ImageRef length should not exceed 256 characters. |
+**image_ref** | **str** | imageRef is the digest of the image used for this volume. It should have a value that&#39;s similar to the pod&#39;s status.containerStatuses[i].imageID. The ImageRef length should not exceed 256 characters. |
 
 ## Example
 

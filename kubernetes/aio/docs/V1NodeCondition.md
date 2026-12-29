@@ -6,12 +6,12 @@ NodeCondition contains condition information for a node.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**last_heartbeat_time** | **datetime** | Last time we got an update on a given condition. | [optional]
-**last_transition_time** | **datetime** | Last time the condition transit from one status to another. | [optional]
-**message** | **str** | Human readable message indicating details about last transition. | [optional]
-**reason** | **str** | (brief) reason for the condition&#39;s last transition. | [optional]
-**status** | **str** | Status of the condition, one of True, False, Unknown. |
-**type** | **str** | Type of node condition. |
+**last_heartbeat_time** | **datetime** | lastHeartbeatTime is the last time we got an update on a given condition. | [optional]
+**last_transition_time** | **datetime** | lastTransitionTime is the last time the condition transit from one status to another. | [optional]
+**message** | **str** | message is a human readable message indicating details about last transition. | [optional]
+**reason** | **str** | reason is the (brief) reason for the condition&#39;s last transition. | [optional]
+**status** | **str** | status is the status of the condition, one of True, False, Unknown. |
+**type** | **str** | type is the type of node condition. |
 
 ## Example
 

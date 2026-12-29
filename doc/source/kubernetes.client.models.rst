@@ -13,6 +13,7 @@ Submodules
    kubernetes.client.models.apiextensions_v1_webhook_client_config
    kubernetes.client.models.apiregistration_v1_service_reference
    kubernetes.client.models.authentication_v1_token_request
+   kubernetes.client.models.authorization_v1_condition
    kubernetes.client.models.core_v1_endpoint_port
    kubernetes.client.models.core_v1_event
    kubernetes.client.models.core_v1_event_list
@@ -23,6 +24,7 @@ Submodules
    kubernetes.client.models.events_v1_event_list
    kubernetes.client.models.events_v1_event_series
    kubernetes.client.models.flowcontrol_v1_subject
+   kubernetes.client.models.meta_v1_condition
    kubernetes.client.models.rbac_v1_subject
    kubernetes.client.models.resource_v1_resource_claim
    kubernetes.client.models.storage_v1_token_request
@@ -44,6 +46,7 @@ Submodules
    kubernetes.client.models.v1_apply_configuration
    kubernetes.client.models.v1_attached_volume
    kubernetes.client.models.v1_audit_annotation
+   kubernetes.client.models.v1_authorization_options
    kubernetes.client.models.v1_aws_elastic_block_store_volume_source
    kubernetes.client.models.v1_azure_disk_volume_source
    kubernetes.client.models.v1_azure_file_persistent_volume_source
@@ -62,6 +65,7 @@ Submodules
    kubernetes.client.models.v1_certificate_signing_request_list
    kubernetes.client.models.v1_certificate_signing_request_spec
    kubernetes.client.models.v1_certificate_signing_request_status
+   kubernetes.client.models.v1_cgroup_options
    kubernetes.client.models.v1_cinder_persistent_volume_source
    kubernetes.client.models.v1_cinder_volume_source
    kubernetes.client.models.v1_client_ip_config
@@ -76,7 +80,8 @@ Submodules
    kubernetes.client.models.v1_component_condition
    kubernetes.client.models.v1_component_status
    kubernetes.client.models.v1_component_status_list
-   kubernetes.client.models.v1_condition
+   kubernetes.client.models.v1_conditions_aware_decision
+   kubernetes.client.models.v1_conditions_map
    kubernetes.client.models.v1_config_map
    kubernetes.client.models.v1_config_map_env_source
    kubernetes.client.models.v1_config_map_key_selector
@@ -100,7 +105,10 @@ Submodules
    kubernetes.client.models.v1_controller_revision
    kubernetes.client.models.v1_controller_revision_list
    kubernetes.client.models.v1_counter
+   kubernetes.client.models.v1_counter_requirement
    kubernetes.client.models.v1_counter_set
+   kubernetes.client.models.v1_counter_set_consumption
+   kubernetes.client.models.v1_counter_value_from
    kubernetes.client.models.v1_cron_job
    kubernetes.client.models.v1_cron_job_list
    kubernetes.client.models.v1_cron_job_spec
@@ -111,6 +119,7 @@ Submodules
    kubernetes.client.models.v1_csi_driver_spec
    kubernetes.client.models.v1_csi_node
    kubernetes.client.models.v1_csi_node_driver
+   kubernetes.client.models.v1_csi_node_driver_registration
    kubernetes.client.models.v1_csi_node_list
    kubernetes.client.models.v1_csi_node_spec
    kubernetes.client.models.v1_csi_node_status
@@ -141,6 +150,7 @@ Submodules
    kubernetes.client.models.v1_deployment
    kubernetes.client.models.v1_deployment_condition
    kubernetes.client.models.v1_deployment_list
+   kubernetes.client.models.v1_deployment_scheduling_configuration
    kubernetes.client.models.v1_deployment_spec
    kubernetes.client.models.v1_deployment_status
    kubernetes.client.models.v1_deployment_strategy
@@ -194,7 +204,9 @@ Submodules
    kubernetes.client.models.v1_exec_action
    kubernetes.client.models.v1_exempt_priority_level_configuration
    kubernetes.client.models.v1_expression_warning
+   kubernetes.client.models.v1_extended_resource_request
    kubernetes.client.models.v1_external_documentation
+   kubernetes.client.models.v1_extra_node_allocatable_resource
    kubernetes.client.models.v1_fc_volume_source
    kubernetes.client.models.v1_field_selector_attributes
    kubernetes.client.models.v1_field_selector_requirement
@@ -298,6 +310,7 @@ Submodules
    kubernetes.client.models.v1_mutating_webhook_configuration
    kubernetes.client.models.v1_mutating_webhook_configuration_list
    kubernetes.client.models.v1_mutation
+   kubernetes.client.models.v1_named_conditions_aware_decision
    kubernetes.client.models.v1_named_rule_with_operations
    kubernetes.client.models.v1_namespace
    kubernetes.client.models.v1_namespace_condition
@@ -316,12 +329,9 @@ Submodules
    kubernetes.client.models.v1_node
    kubernetes.client.models.v1_node_address
    kubernetes.client.models.v1_node_affinity
-   kubernetes.client.models.v1_node_allocatable_mapped_resources
    kubernetes.client.models.v1_node_allocatable_mapping
    kubernetes.client.models.v1_node_allocatable_overhead
-   kubernetes.client.models.v1_node_allocatable_overhead_resources
    kubernetes.client.models.v1_node_allocatable_resource
-   kubernetes.client.models.v1_node_allocatable_resource_claim_status
    kubernetes.client.models.v1_node_condition
    kubernetes.client.models.v1_node_config_source
    kubernetes.client.models.v1_node_config_status
@@ -397,7 +407,7 @@ Submodules
    kubernetes.client.models.v1_pod_template
    kubernetes.client.models.v1_pod_template_list
    kubernetes.client.models.v1_pod_template_spec
-   kubernetes.client.models.v1_pod_volume_health
+   kubernetes.client.models.v1_pod_volume_status
    kubernetes.client.models.v1_policy_rule
    kubernetes.client.models.v1_policy_rules_with_subjects
    kubernetes.client.models.v1_port_status
@@ -479,6 +489,8 @@ Submodules
    kubernetes.client.models.v1_secret_reference
    kubernetes.client.models.v1_secret_volume_source
    kubernetes.client.models.v1_security_context
+   kubernetes.client.models.v1_security_profile_oci
+   kubernetes.client.models.v1_security_profile_oci_base
    kubernetes.client.models.v1_selectable_field
    kubernetes.client.models.v1_self_subject_access_review
    kubernetes.client.models.v1_self_subject_access_review_spec
@@ -546,6 +558,7 @@ Submodules
    kubernetes.client.models.v1_type_checking
    kubernetes.client.models.v1_typed_local_object_reference
    kubernetes.client.models.v1_typed_object_reference
+   kubernetes.client.models.v1_unconditional_decision
    kubernetes.client.models.v1_uncounted_terminated_pods
    kubernetes.client.models.v1_user_info
    kubernetes.client.models.v1_user_subject
@@ -586,6 +599,12 @@ Submodules
    kubernetes.client.models.v1_webhook_conversion
    kubernetes.client.models.v1_weighted_pod_affinity_term
    kubernetes.client.models.v1_windows_security_context_options
+   kubernetes.client.models.v1_workload_pod_group_disruption_mode
+   kubernetes.client.models.v1_workload_pod_group_gang_scheduling_policy
+   kubernetes.client.models.v1_workload_pod_group_resource_claim
+   kubernetes.client.models.v1_workload_pod_group_scheduling_constraints
+   kubernetes.client.models.v1_workload_pod_group_scheduling_policy
+   kubernetes.client.models.v1_workload_topology_constraint
    kubernetes.client.models.v1alpha1_apply_configuration
    kubernetes.client.models.v1alpha1_eviction
    kubernetes.client.models.v1alpha1_eviction_list
@@ -662,51 +681,21 @@ Submodules
    kubernetes.client.models.v1alpha3_typed_local_object_reference
    kubernetes.client.models.v1alpha3_workload
    kubernetes.client.models.v1alpha3_workload_list
-   kubernetes.client.models.v1alpha3_workload_pod_group_disruption_mode
-   kubernetes.client.models.v1alpha3_workload_pod_group_gang_scheduling_policy
-   kubernetes.client.models.v1alpha3_workload_pod_group_resource_claim
-   kubernetes.client.models.v1alpha3_workload_pod_group_scheduling_constraints
-   kubernetes.client.models.v1alpha3_workload_pod_group_scheduling_policy
    kubernetes.client.models.v1alpha3_workload_reference
    kubernetes.client.models.v1alpha3_workload_spec
-   kubernetes.client.models.v1beta1_allocated_device_status
-   kubernetes.client.models.v1beta1_allocation_result
    kubernetes.client.models.v1beta1_apply_configuration
-   kubernetes.client.models.v1beta1_basic_device
-   kubernetes.client.models.v1beta1_capacity_request_policy
-   kubernetes.client.models.v1beta1_capacity_request_policy_range
-   kubernetes.client.models.v1beta1_capacity_requirements
-   kubernetes.client.models.v1beta1_cel_device_selector
    kubernetes.client.models.v1beta1_cluster_trust_bundle
    kubernetes.client.models.v1beta1_cluster_trust_bundle_list
    kubernetes.client.models.v1beta1_cluster_trust_bundle_spec
    kubernetes.client.models.v1beta1_composite_disruption_mode
    kubernetes.client.models.v1beta1_composite_gang_scheduling_policy
+   kubernetes.client.models.v1beta1_composite_pod_group
+   kubernetes.client.models.v1beta1_composite_pod_group_list
    kubernetes.client.models.v1beta1_composite_pod_group_scheduling_constraints
    kubernetes.client.models.v1beta1_composite_pod_group_scheduling_policy
+   kubernetes.client.models.v1beta1_composite_pod_group_spec
+   kubernetes.client.models.v1beta1_composite_pod_group_status
    kubernetes.client.models.v1beta1_composite_pod_group_template
-   kubernetes.client.models.v1beta1_counter
-   kubernetes.client.models.v1beta1_counter_set
-   kubernetes.client.models.v1beta1_device
-   kubernetes.client.models.v1beta1_device_allocation_configuration
-   kubernetes.client.models.v1beta1_device_allocation_result
-   kubernetes.client.models.v1beta1_device_attribute
-   kubernetes.client.models.v1beta1_device_capacity
-   kubernetes.client.models.v1beta1_device_claim
-   kubernetes.client.models.v1beta1_device_claim_configuration
-   kubernetes.client.models.v1beta1_device_class
-   kubernetes.client.models.v1beta1_device_class_configuration
-   kubernetes.client.models.v1beta1_device_class_list
-   kubernetes.client.models.v1beta1_device_class_spec
-   kubernetes.client.models.v1beta1_device_constraint
-   kubernetes.client.models.v1beta1_device_counter_consumption
-   kubernetes.client.models.v1beta1_device_derived_attribute
-   kubernetes.client.models.v1beta1_device_request
-   kubernetes.client.models.v1beta1_device_request_allocation_result
-   kubernetes.client.models.v1beta1_device_selector
-   kubernetes.client.models.v1beta1_device_sub_request
-   kubernetes.client.models.v1beta1_device_taint
-   kubernetes.client.models.v1beta1_device_toleration
    kubernetes.client.models.v1beta1_disruption_mode
    kubernetes.client.models.v1beta1_gang_scheduling_policy
    kubernetes.client.models.v1beta1_json_patch
@@ -723,11 +712,6 @@ Submodules
    kubernetes.client.models.v1beta1_mutating_admission_policy_spec
    kubernetes.client.models.v1beta1_mutation
    kubernetes.client.models.v1beta1_named_rule_with_operations
-   kubernetes.client.models.v1beta1_network_device_data
-   kubernetes.client.models.v1beta1_node_allocatable_mapping
-   kubernetes.client.models.v1beta1_node_allocatable_overhead
-   kubernetes.client.models.v1beta1_node_allocatable_resource
-   kubernetes.client.models.v1beta1_opaque_device_configuration
    kubernetes.client.models.v1beta1_param_kind
    kubernetes.client.models.v1beta1_param_ref
    kubernetes.client.models.v1beta1_pod_certificate_request
@@ -743,18 +727,6 @@ Submodules
    kubernetes.client.models.v1beta1_pod_group_spec
    kubernetes.client.models.v1beta1_pod_group_status
    kubernetes.client.models.v1beta1_pod_group_template
-   kubernetes.client.models.v1beta1_resource_claim
-   kubernetes.client.models.v1beta1_resource_claim_consumer_reference
-   kubernetes.client.models.v1beta1_resource_claim_list
-   kubernetes.client.models.v1beta1_resource_claim_spec
-   kubernetes.client.models.v1beta1_resource_claim_status
-   kubernetes.client.models.v1beta1_resource_claim_template
-   kubernetes.client.models.v1beta1_resource_claim_template_list
-   kubernetes.client.models.v1beta1_resource_claim_template_spec
-   kubernetes.client.models.v1beta1_resource_pool
-   kubernetes.client.models.v1beta1_resource_slice
-   kubernetes.client.models.v1beta1_resource_slice_list
-   kubernetes.client.models.v1beta1_resource_slice_spec
    kubernetes.client.models.v1beta1_storage_version_migration
    kubernetes.client.models.v1beta1_storage_version_migration_list
    kubernetes.client.models.v1beta1_storage_version_migration_spec
@@ -773,7 +745,10 @@ Submodules
    kubernetes.client.models.v1beta2_capacity_requirements
    kubernetes.client.models.v1beta2_cel_device_selector
    kubernetes.client.models.v1beta2_counter
+   kubernetes.client.models.v1beta2_counter_requirement
    kubernetes.client.models.v1beta2_counter_set
+   kubernetes.client.models.v1beta2_counter_set_consumption
+   kubernetes.client.models.v1beta2_counter_value_from
    kubernetes.client.models.v1beta2_device
    kubernetes.client.models.v1beta2_device_allocation_configuration
    kubernetes.client.models.v1beta2_device_allocation_result
@@ -800,6 +775,7 @@ Submodules
    kubernetes.client.models.v1beta2_device_taint_selector
    kubernetes.client.models.v1beta2_device_toleration
    kubernetes.client.models.v1beta2_exact_device_request
+   kubernetes.client.models.v1beta2_extended_resource_request
    kubernetes.client.models.v1beta2_network_device_data
    kubernetes.client.models.v1beta2_node_allocatable_mapping
    kubernetes.client.models.v1beta2_node_allocatable_overhead

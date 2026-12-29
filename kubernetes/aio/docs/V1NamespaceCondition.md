@@ -6,11 +6,11 @@ NamespaceCondition contains details about state of namespace.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**last_transition_time** | **datetime** | Last time the condition transitioned from one status to another. | [optional]
-**message** | **str** | Human-readable message indicating details about last transition. | [optional]
-**reason** | **str** | Unique, one-word, CamelCase reason for the condition&#39;s last transition. | [optional]
-**status** | **str** | Status of the condition, one of True, False, Unknown. |
-**type** | **str** | Type of namespace controller condition. |
+**last_transition_time** | **datetime** | lastTransitionTime is the last time the condition transitioned from one status to another. | [optional]
+**message** | **str** | message is a human-readable message indicating details about last transition. | [optional]
+**reason** | **str** | reason is the unique, one-word, CamelCase reason for the condition&#39;s last transition. | [optional]
+**status** | **str** | status of the condition, one of True, False, Unknown. |
+**type** | **str** | type of namespace controller condition. |
 
 ## Example
 

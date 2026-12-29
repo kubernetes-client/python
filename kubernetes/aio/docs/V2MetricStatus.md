@@ -11,7 +11,7 @@ Name | Type | Description | Notes
 **object** | [**V2ObjectMetricStatus**](V2ObjectMetricStatus.md) |  | [optional]
 **pods** | [**V2PodsMetricStatus**](V2PodsMetricStatus.md) |  | [optional]
 **resource** | [**V2ResourceMetricStatus**](V2ResourceMetricStatus.md) |  | [optional]
-**type** | **str** | type is the type of metric source.  It will be one of \&quot;ContainerResource\&quot;, \&quot;External\&quot;, \&quot;Object\&quot;, \&quot;Pods\&quot; or \&quot;Resource\&quot;, each corresponds to a matching field in the object. |
+**type** | **str** | type is the type of metric source.  It will be one of \&quot;ContainerResource\&quot;, \&quot;External\&quot;, \&quot;Object\&quot;, \&quot;Pods\&quot; or \&quot;Resource\&quot;, each corresponds to a matching field in the object. | [optional]
 
 ## Example
 

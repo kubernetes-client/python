@@ -6,9 +6,9 @@ ContainerResourceMetricStatus indicates the current value of a resource metric k
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**container** | **str** | container is the name of the container in the pods of the scaling target |
-**current** | [**V2MetricValueStatus**](V2MetricValueStatus.md) |  |
-**name** | **str** | name is the name of the resource in question. |
+**container** | **str** | container is the name of the container in the pods of the scaling target | [optional]
+**current** | [**V2MetricValueStatus**](V2MetricValueStatus.md) |  | [optional]
+**name** | **str** | name is the name of the resource in question. | [optional]
 
 ## Example
 

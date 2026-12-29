@@ -8,9 +8,15 @@ Submodules
    :maxdepth: 4
 
    kubernetes.utils.create_from_yaml
+   kubernetes.utils.create_from_yaml_test
    kubernetes.utils.duration
+   kubernetes.utils.duration_test
+   kubernetes.utils.keepalive
+   kubernetes.utils.keepalive_test
    kubernetes.utils.metrics
    kubernetes.utils.quantity
+   kubernetes.utils.quantity_test
+   kubernetes.utils.rest_test
    kubernetes.utils.retry
    kubernetes.utils.retry_test
 

@@ -6,12 +6,12 @@ LimitRangeItem defines a min/max usage limit for any resource that matches on ki
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**default** | **Dict[str, str]** | Default resource requirement limit value by resource name if resource limit is omitted. | [optional]
-**default_request** | **Dict[str, str]** | DefaultRequest is the default resource requirement request value by resource name if resource request is omitted. | [optional]
-**max** | **Dict[str, str]** | Max usage constraints on this kind by resource name. | [optional]
-**max_limit_request_ratio** | **Dict[str, str]** | MaxLimitRequestRatio if specified, the named resource must have a request and limit that are both non-zero where limit divided by request is less than or equal to the enumerated value; this represents the max burst for the named resource. | [optional]
-**min** | **Dict[str, str]** | Min usage constraints on this kind by resource name. | [optional]
-**type** | **str** | Type of resource that this limit applies to. |
+**default** | **Dict[str, str]** | default specifies resource limit values by resource name. These are applied to containers which do not specify their own limits for those resources. | [optional]
+**default_request** | **Dict[str, str]** | defaultRequest specifies resource request values by resource name. These are applied to containers which do not specify their own requests for those resources. | [optional]
+**max** | **Dict[str, str]** | max usage constraints on this kind by resource name. | [optional]
+**max_limit_request_ratio** | **Dict[str, str]** | maxLimitRequestRatio if specified, the named resource must have a request and limit that are both non-zero where limit divided by request is less than or equal to the enumerated value; this represents the max burst for the named resource. | [optional]
+**min** | **Dict[str, str]** | min usage constraints on this kind by resource name. | [optional]
+**type** | **str** | type of resource that this limit applies to. |
 
 ## Example
 

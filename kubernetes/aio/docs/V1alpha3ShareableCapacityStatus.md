@@ -6,10 +6,10 @@ ShareableCapacityStatus reports aggregate amounts for a single shareable capacit
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**available** | **str** | Available is Total minus Consumed, never negative. |
-**consumed** | **str** | Consumed is the amount drawn by current allocations. |
-**name** | **str** | Name is the capacity name. |
-**total** | **str** | Total is the sum of this capacity across shareable devices in the pool. |
+**available** | **str** | available is Total minus Consumed, never negative. |
+**consumed** | **str** | consumed is the amount drawn by current allocations. |
+**name** | **str** | name is the capacity name. |
+**total** | **str** | total is the sum of this capacity across shareable devices in the pool. |
 
 ## Example
 

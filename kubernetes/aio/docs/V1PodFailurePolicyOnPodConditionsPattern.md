@@ -6,8 +6,8 @@ PodFailurePolicyOnPodConditionsPattern describes a pattern for matching an actua
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**status** | **str** | Specifies the required Pod condition status. To match a pod condition it is required that the specified status equals the pod condition status. Defaults to True. | [optional]
-**type** | **str** | Specifies the required Pod condition type. To match a pod condition it is required that specified type equals the pod condition type. |
+**status** | **str** | status specifies the required Pod condition status. To match a pod condition it is required that the specified status equals the pod condition status. Defaults to True. | [optional]
+**type** | **str** | type specifies the required Pod condition type. To match a pod condition it is required that specified type equals the pod condition type. |
 
 ## Example
 

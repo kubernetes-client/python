@@ -6,8 +6,8 @@ Adds and removes POSIX capabilities from running containers.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**add** | **List[str]** | Added capabilities | [optional]
-**drop** | **List[str]** | Removed capabilities | [optional]
+**add** | **List[str]** | add lists the capabilities to add to the container. | [optional]
+**drop** | **List[str]** | drop lists the capabilities to remove from the container. | [optional]
 
 ## Example
 

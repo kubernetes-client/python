@@ -7,7 +7,7 @@ NonResourceRule holds information that describes a rule for the non-resource
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **non_resource_urls** | **List[str]** | nonResourceURLs is a set of partial urls that a user should have access to.  *s are allowed, but only as the full, final step in the path.  \&quot;*\&quot; means all. | [optional]
-**verbs** | **List[str]** | verbs is a list of kubernetes non-resource API verbs, like: get, post, put, delete, patch, head, options.  \&quot;*\&quot; means all. |
+**verbs** | **List[str]** | verbs is a list of kubernetes non-resource API verbs, like: get, post, put, delete, patch, head, options.  \&quot;*\&quot; means all. | [optional]
 
 ## Example
 

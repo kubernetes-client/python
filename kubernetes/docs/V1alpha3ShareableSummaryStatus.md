@@ -6,9 +6,9 @@ ShareableSummaryStatus reports aggregate capacity for a pool that contains devic
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**capacity** | [**List[V1alpha3ShareableCapacityStatus]**](V1alpha3ShareableCapacityStatus.md) | Capacity reports aggregate total, consumed, and available amounts per shareable capacity key across the pool. | [optional]
-**fully_available_devices** | **int** | FullyAvailableDevices is the number of shareable devices with no capacity consumed. |
-**partially_available_devices** | **int** | PartiallyAvailableDevices is the number of shareable devices with some but not all capacity consumed. |
+**capacity** | [**List[V1alpha3ShareableCapacityStatus]**](V1alpha3ShareableCapacityStatus.md) | capacity reports aggregate total, consumed, and available amounts per shareable capacity key across the pool. | [optional]
+**fully_available_devices** | **int** | fullyAvailableDevices is the number of shareable devices with no allocation other than for admin access. |
+**partially_available_devices** | **int** | partiallyAvailableDevices is the number of shareable devices with at least one allocation other than for admin access, regardless of remaining capacity. |
 
 ## Example
 

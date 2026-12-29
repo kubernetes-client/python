@@ -6,6 +6,7 @@ SubjectAccessReviewSpec is a description of the access request.  Exactly one of 
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
+**authorization_options** | [**V1AuthorizationOptions**](V1AuthorizationOptions.md) |  | [optional]
 **extra** | **Dict[str, List[str]]** | extra corresponds to the user.Info.GetExtra() method from the authenticator.  Since that is input to the authorizer it needs a reflection here. | [optional]
 **groups** | **List[str]** | groups is the groups you&#39;re testing for. | [optional]
 **non_resource_attributes** | [**V1NonResourceAttributes**](V1NonResourceAttributes.md) |  | [optional]

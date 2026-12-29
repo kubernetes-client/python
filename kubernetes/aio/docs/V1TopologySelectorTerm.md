@@ -6,7 +6,7 @@ A topology selector term represents the result of label queries. A null or empty
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**match_label_expressions** | [**List[V1TopologySelectorLabelRequirement]**](V1TopologySelectorLabelRequirement.md) | A list of topology selector requirements by labels. | [optional]
+**match_label_expressions** | [**List[V1TopologySelectorLabelRequirement]**](V1TopologySelectorLabelRequirement.md) | matchLabelExpressions is a list of topology selector requirements by labels. Usage: Fields of type []TopologySelectorTerm must be listType&#x3D;atomic. A list of topology selector requirements by labels. | [optional]
 
 ## Example
 

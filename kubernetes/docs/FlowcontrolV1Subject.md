@@ -7,7 +7,7 @@ Subject matches the originator of a request, as identified by the request authen
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **group** | [**V1GroupSubject**](V1GroupSubject.md) |  | [optional]
-**kind** | **str** | &#x60;kind&#x60; indicates which one of the other fields is non-empty. Required |
+**kind** | **str** | kind indicates which one of the other fields is non-empty. Required |
 **service_account** | [**V1ServiceAccountSubject**](V1ServiceAccountSubject.md) |  | [optional]
 **user** | [**V1UserSubject**](V1UserSubject.md) |  | [optional]
 

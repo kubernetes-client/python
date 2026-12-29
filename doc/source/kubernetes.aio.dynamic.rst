@@ -13,6 +13,7 @@ Submodules
    kubernetes.aio.dynamic.discovery_test
    kubernetes.aio.dynamic.exceptions
    kubernetes.aio.dynamic.resource
+   kubernetes.aio.dynamic.resource_test
 
 Module contents
 ---------------

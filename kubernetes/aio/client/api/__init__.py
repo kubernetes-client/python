@@ -55,7 +55,6 @@ __all__ = [
     "ResourceApi",
     "ResourceV1Api",
     "ResourceV1alpha3Api",
-    "ResourceV1beta1Api",
     "ResourceV1beta2Api",
     "SchedulingApi",
     "SchedulingV1Api",
@@ -127,7 +126,6 @@ if _typing.TYPE_CHECKING:
     from kubernetes.aio.client.api.resource_api import ResourceApi
     from kubernetes.aio.client.api.resource_v1_api import ResourceV1Api
     from kubernetes.aio.client.api.resource_v1alpha3_api import ResourceV1alpha3Api
-    from kubernetes.aio.client.api.resource_v1beta1_api import ResourceV1beta1Api
     from kubernetes.aio.client.api.resource_v1beta2_api import ResourceV1beta2Api
     from kubernetes.aio.client.api.scheduling_api import SchedulingApi
     from kubernetes.aio.client.api.scheduling_v1_api import SchedulingV1Api
@@ -198,7 +196,6 @@ else:
         "ResourceApi": ".resource_api",
         "ResourceV1Api": ".resource_v1_api",
         "ResourceV1alpha3Api": ".resource_v1alpha3_api",
-        "ResourceV1beta1Api": ".resource_v1beta1_api",
         "ResourceV1beta2Api": ".resource_v1beta2_api",
         "SchedulingApi": ".scheduling_api",
         "SchedulingV1Api": ".scheduling_v1_api",

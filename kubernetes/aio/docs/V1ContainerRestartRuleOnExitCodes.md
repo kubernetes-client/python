@@ -6,8 +6,8 @@ ContainerRestartRuleOnExitCodes describes the condition for handling an exited c
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**operator** | **str** | Represents the relationship between the container exit code(s) and the specified values. Possible values are: - In: the requirement is satisfied if the container exit code is in the   set of specified values. - NotIn: the requirement is satisfied if the container exit code is   not in the set of specified values. |
-**values** | **List[int]** | Specifies the set of values to check for container exit codes. At most 255 elements are allowed. | [optional]
+**operator** | **str** | operator represents the relationship between the container exit code(s) and the specified values. Possible values are: - In: the requirement is satisfied if the container exit code is in the   set of specified values. - NotIn: the requirement is satisfied if the container exit code is   not in the set of specified values. |
+**values** | **List[int]** | values specifies the set of values to check for container exit codes. At most 255 elements are allowed. | [optional]
 
 ## Example
 

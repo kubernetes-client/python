@@ -7,7 +7,7 @@ DaemonSetUpdateStrategy is a struct used to control the update strategy for a Da
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **rolling_update** | [**V1RollingUpdateDaemonSet**](V1RollingUpdateDaemonSet.md) |  | [optional]
-**type** | **str** | Type of daemon set update. Can be \&quot;RollingUpdate\&quot; or \&quot;OnDelete\&quot;. Default is RollingUpdate. | [optional]
+**type** | **str** | type of daemon set update. Can be \&quot;RollingUpdate\&quot; or \&quot;OnDelete\&quot;. Default is RollingUpdate. | [optional]
 
 ## Example
 

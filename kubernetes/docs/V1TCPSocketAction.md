@@ -6,8 +6,8 @@ TCPSocketAction describes an action based on opening a socket
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**host** | **str** | Optional: Host name to connect to, defaults to the pod IP. | [optional]
-**port** | **Union[int, str]** | Number or name of the port to access on the container. Number must be in the range 1 to 65535. Name must be an IANA_SVC_NAME. |
+**host** | **str** | host is the optional host name to connect to, defaults to the pod IP. | [optional]
+**port** | **Union[int, str]** | port is the number or name of the port to access on the container. Number must be in the range 1 to 65535. Name must be an IANA_SVC_NAME. |
 
 ## Example
 

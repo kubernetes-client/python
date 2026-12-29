@@ -6,7 +6,7 @@ CSINodeStatus contains health and status information for storage on a node.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**storage_health** | [**List[V1StorageHealth]**](V1StorageHealth.md) | storageHealth contains backend health reports for CSI drivers registered on the node. | [optional]
+**storage_health** | [**List[V1StorageHealth]**](V1StorageHealth.md) | storageHealth contains backend health reports for CSI drivers registered on the node. This is an alpha field and requires enabling the CSIVolumeHealth feature gate. | [optional]
 
 ## Example
 

@@ -6,7 +6,7 @@ LoadBalancerStatus represents the status of a load-balancer.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**ingress** | [**List[V1LoadBalancerIngress]**](V1LoadBalancerIngress.md) | Ingress is a list containing ingress points for the load-balancer. Traffic intended for the service should be sent to these ingress points. | [optional]
+**ingress** | [**List[V1LoadBalancerIngress]**](V1LoadBalancerIngress.md) | ingress is a list containing ingress points for the load-balancer. Traffic intended for the service should be sent to these ingress points. | [optional]
 
 ## Example
 

@@ -6,8 +6,8 @@ HostAlias holds the mapping between IP and hostnames that will be injected as an
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**hostnames** | **List[str]** | Hostnames for the above IP address. | [optional]
-**ip** | **str** | IP address of the host file entry. |
+**hostnames** | **List[str]** | hostnames for the above IP address. | [optional]
+**ip** | **str** | ip address of the host file entry. |
 
 ## Example
 

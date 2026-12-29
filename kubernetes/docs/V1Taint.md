@@ -6,10 +6,10 @@ The node this Taint is attached to has the \"effect\" on any pod that does not t
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**effect** | **str** | Required. The effect of the taint on pods that do not tolerate the taint. Valid effects are NoSchedule, PreferNoSchedule and NoExecute. |
-**key** | **str** | Required. The taint key to be applied to a node. |
-**time_added** | **datetime** | TimeAdded represents the time at which the taint was added. | [optional]
-**value** | **str** | The taint value corresponding to the taint key. | [optional]
+**effect** | **str** | effect is the effect of the taint on pods that do not tolerate the taint. Required. Valid effects are NoSchedule, PreferNoSchedule and NoExecute. |
+**key** | **str** | key is the taint key to be applied to a node. Required. The taint key to be applied to a node. |
+**time_added** | **datetime** | timeAdded represents the time at which the taint was added. | [optional]
+**value** | **str** | value is the taint value corresponding to the taint key. | [optional]
 
 ## Example
 

@@ -6,8 +6,8 @@ EventSource contains information for an event.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**component** | **str** | Component from which the event is generated. | [optional]
-**host** | **str** | Node name on which the event is generated. | [optional]
+**component** | **str** | component from which the event is generated. | [optional]
+**host** | **str** | host name on which the event is generated. | [optional]
 
 ## Example
 

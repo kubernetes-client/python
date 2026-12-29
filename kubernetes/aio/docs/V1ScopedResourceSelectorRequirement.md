@@ -6,9 +6,9 @@ A scoped-resource selector requirement is a selector that contains values, a sco
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**operator** | **str** | Represents a scope&#39;s relationship to a set of values. Valid operators are In, NotIn, Exists, DoesNotExist. |
-**scope_name** | **str** | The name of the scope that the selector applies to. |
-**values** | **List[str]** | An array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch. | [optional]
+**operator** | **str** | operator represents a scope&#39;s relationship to a set of values. Valid operators are In, NotIn, Exists, DoesNotExist. |
+**scope_name** | **str** | scopeName is the name of the scope that the selector applies to. |
+**values** | **List[str]** | values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch. | [optional]
 
 ## Example
 

@@ -6,7 +6,7 @@ Represents an ephemeral volume that is handled by a normal storage driver.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**volume_claim_template** | [**V1PersistentVolumeClaimTemplate**](V1PersistentVolumeClaimTemplate.md) |  | [optional]
+**volume_claim_template** | [**V1PersistentVolumeClaimTemplate**](V1PersistentVolumeClaimTemplate.md) |  |
 
 ## Example
 

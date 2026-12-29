@@ -6,7 +6,7 @@ NodeSwapStatus represents swap memory information.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**capacity** | **int** | Total amount of swap memory in bytes. | [optional]
+**capacity** | **int** | capacity is the total amount of swap memory in bytes. | [optional]
 
 ## Example
 

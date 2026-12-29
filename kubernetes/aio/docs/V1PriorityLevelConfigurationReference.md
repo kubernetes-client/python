@@ -6,7 +6,7 @@ PriorityLevelConfigurationReference contains information that points to the \"re
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**name** | **str** | &#x60;name&#x60; is the name of the priority level configuration being referenced Required. |
+**name** | **str** | name is the name of the priority level configuration being referenced Required. |
 
 ## Example
 

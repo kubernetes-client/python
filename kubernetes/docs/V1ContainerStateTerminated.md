@@ -6,13 +6,13 @@ ContainerStateTerminated is a terminated state of a container.
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**container_id** | **str** | Container&#39;s ID in the format &#39;&lt;type&gt;://&lt;container_id&gt;&#39; | [optional]
-**exit_code** | **int** | Exit status from the last termination of the container |
-**finished_at** | **datetime** | Time at which the container last terminated | [optional]
-**message** | **str** | Message regarding the last termination of the container | [optional]
-**reason** | **str** | (brief) reason from the last termination of the container | [optional]
-**signal** | **int** | Signal from the last termination of the container | [optional]
-**started_at** | **datetime** | Time at which previous execution of the container started | [optional]
+**container_id** | **str** | containerID is the container&#39;s ID in the format &#39;&lt;type&gt;://&lt;container_id&gt;&#39; | [optional]
+**exit_code** | **int** | exitCode is the exit status from the last termination of the container |
+**finished_at** | **datetime** | finishedAt is the time at which the container last terminated | [optional]
+**message** | **str** | message regarding the last termination of the container | [optional]
+**reason** | **str** | reason from the last termination of the container | [optional]
+**signal** | **int** | signal from the last termination of the container | [optional]
+**started_at** | **datetime** | startedAt is the time at which previous execution of the container started | [optional]
 
 ## Example
 

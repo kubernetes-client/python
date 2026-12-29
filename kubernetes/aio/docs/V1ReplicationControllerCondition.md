@@ -6,11 +6,11 @@ ReplicationControllerCondition describes the state of a replication controller a
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**last_transition_time** | **datetime** | The last time the condition transitioned from one status to another. | [optional]
-**message** | **str** | A human readable message indicating details about the transition. | [optional]
-**reason** | **str** | The reason for the condition&#39;s last transition. | [optional]
-**status** | **str** | Status of the condition, one of True, False, Unknown. |
-**type** | **str** | Type of replication controller condition. |
+**last_transition_time** | **datetime** | lastTransitionTime is the last time the condition transitioned from one status to another. | [optional]
+**message** | **str** | message is a human readable message indicating details about the transition. | [optional]
+**reason** | **str** | reason is the reason for the condition&#39;s last transition. | [optional]
+**status** | **str** | status of the condition, one of True, False, Unknown. |
+**type** | **str** | type is the type of replication controller condition. |
 
 ## Example
 

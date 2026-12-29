@@ -1,13 +1,13 @@
 # V1VolumeHealthStatus
 
-VolumeHealthStatus contains health information for a volume reported by the CSI controller plugin.
+VolumeHealthStatus contains health information for a volume reported by a CSI controller or node plugin.
 
 ## Properties
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**health_conditions** | [**List[V1VolumeHealthCondition]**](V1VolumeHealthCondition.md) | conditions is the set of adverse conditions reported by the CSI controller plugin. An empty list means no adverse condition. At most 16 conditions may be reported. | [optional]
-**last_transition_time** | **datetime** | lastTransitionTime is when the current set of conditions first appeared. | [optional]
+**health_conditions** | [**List[V1VolumeHealthCondition]**](V1VolumeHealthCondition.md) | healthConditions is the set of health conditions reported by a CSI plugin. At most 16 conditions may be reported. An empty list means the CSI driver either does not support volume health or has not reported it yet. If the driver supports volume health and the volume is healthy, a Healthy condition is reported. | [optional]
+**last_transition_time** | **datetime** | lastTransitionTime is when the current set of (status, reason) pairs first appeared. lastTransitionTime remains unchanged when only message associated with healthConditions change. | [optional]
 
 ## Example
 

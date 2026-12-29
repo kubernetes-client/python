@@ -6,9 +6,9 @@ ResourceFieldSelector represents container resources (cpu, memory) and their out
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**container_name** | **str** | Container name: required for volumes, optional for env vars | [optional]
-**divisor** | **str** | Specifies the output format of the exposed resources, defaults to \&quot;1\&quot; | [optional]
-**resource** | **str** | Required: resource to select |
+**container_name** | **str** | containerName is the name of the container: required for volumes, optional for env vars | [optional]
+**divisor** | **str** | divisor optionally indicates how the resource from the container should be scaled. If unset or 0, the resource is not scaled (divisor is treated as 1). | [optional]
+**resource** | **str** | resource is the resource to select |
 
 ## Example
 
