@@ -469,6 +469,113 @@ class LeaderElectionTest(IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await asyncio.wait_for(run_task, 5)
 
+    async def test_leader_stops_leading_when_run_ends_early(self) -> None:
+        """run() ends after stopping the leader, and still raises."""
+        errors = {
+            "cancelled": asyncio.CancelledError,
+            "renew fails": TypeError,
+            "callback fails": ValueError,
+        }
+        for case, expected in errors.items():
+            with self.subTest(case):
+                leading_started = asyncio.Event()
+                leadership_history = []
+
+                async def on_renew():
+                    await leading_started.wait()
+                    if case == "renew fails":
+                        raise TypeError("unexpected argument")
+                    run_task.cancel()
+                    return True
+
+                async def on_stopped_leading():
+                    await asyncio.sleep(0)
+                    leadership_history.append("stop leading")
+                    if case == "callback fails":
+                        raise ValueError("cannot stop")
+
+                run_task = asyncio.create_task(
+                    self.lead_with_cleanup(
+                        on_renew,
+                        on_stopped_leading,
+                        leading_started,
+                        leadership_history,
+                    )
+                )
+
+                with self.assertRaises(expected):
+                    await asyncio.wait_for(run_task, 5)
+                self.assert_history(
+                    leadership_history,
+                    ["start leading", "leading cancelled", "stop leading", "cleaned"],
+                )
+
+    async def test_cancelling_all_tasks_cancels_leader_once(self) -> None:
+        """asyncio.run() cancels every task when its main coroutine returns."""
+        for run_first in (True, False):
+            with self.subTest(run_first=run_first):
+                leading_started = asyncio.Event()
+                leadership_history = []
+
+                async def on_renew():
+                    return True
+
+                async def on_stopped_leading():
+                    leadership_history.append("stop leading")
+
+                others = asyncio.all_tasks()
+                run_task = asyncio.create_task(
+                    self.lead_with_cleanup(
+                        on_renew,
+                        on_stopped_leading,
+                        leading_started,
+                        leadership_history,
+                    )
+                )
+                await asyncio.wait_for(leading_started.wait(), 5)
+
+                tasks = asyncio.all_tasks() - others
+                for task in sorted(tasks, key=lambda t: (t is run_task) != run_first):
+                    task.cancel()
+                await asyncio.wait(tasks, timeout=5)
+
+                self.assertTrue(run_task.cancelled())
+                self.assertCountEqual(
+                    leadership_history,
+                    ["start leading", "leading cancelled", "stop leading", "cleaned"],
+                )
+
+    async def test_cancel_before_leading_skips_callbacks(self) -> None:
+        """A follower never led, so cancelling run() calls no callback."""
+        leadership_history = []
+
+        async def create(name, namespace, election_record):
+            run_task.cancel()
+            return False
+
+        async def on_started_leading():
+            leadership_history.append("start leading")
+
+        async def on_stopped_leading():
+            leadership_history.append("stop leading")
+
+        lock = RenewHookLock(on_renew=None)
+        lock.create = create
+        config = electionconfig.Config(
+            lock=lock,
+            lease_duration=2,
+            renew_deadline=1.5,
+            retry_period=1,
+            onstarted_leading=on_started_leading,
+            onstopped_leading=on_stopped_leading,
+        )
+
+        run_task = asyncio.create_task(leaderelection.LeaderElection(config).run())
+
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(run_task, 5)
+        self.assert_history(leadership_history, [])
+
     async def test_try_acquire_handles_non_api_exception(self):
         class ErrorLock(BaseLock):
             async def get(self, name, namespace):
@@ -506,6 +613,31 @@ class LeaderElectionTest(IsolatedAsyncioTestCase):
                 expected[idx],
                 msg=f"Not equal at index {idx}, expected {expected[idx]}, got {history[idx]}",
             )
+
+    async def lead_with_cleanup(
+        self, on_renew, on_stopped_leading, leading_started, history
+    ) -> None:
+        """Run an election whose leader awaits while it is cleaning up."""
+
+        async def on_started_leading():
+            history.append("start leading")
+            leading_started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                history.append("leading cancelled")
+                await asyncio.sleep(0.1)
+                history.append("cleaned")
+
+        config = electionconfig.Config(
+            lock=RenewHookLock(on_renew),
+            lease_duration=2,
+            renew_deadline=1.5,
+            retry_period=1,
+            onstarted_leading=on_started_leading,
+            onstopped_leading=on_stopped_leading,
+        )
+        await leaderelection.LeaderElection(config).run()
 
 
 class RenewHookLock(BaseLock):
