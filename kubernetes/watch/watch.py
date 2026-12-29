@@ -86,7 +86,7 @@ def iter_resp_lines(resp: Any, *, yield_unterminated_line: bool=False) -> Iterat
             # Convert bytes to a valid utf-8 string, replacing any invalid utf-8 with the '�' character
             line = buffer[:next_newline].decode(
                 "utf-8", errors="replace")
-            buffer = buffer[next_newline+1:]
+            del buffer[:next_newline+1]
             if line:
                 yield line
             else:
