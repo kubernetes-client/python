@@ -86,6 +86,35 @@ class TestApiClient(unittest.TestCase):
 
         self.assertNotIn('retries', rest_client.pool_manager.request.call_args.kwargs)
 
+    def test_default_request_timeout_applied_and_overridable(self):
+        config = Configuration(proxy='', no_proxy='', request_timeout=15)
+        client = kubernetes.client.ApiClient(configuration=config)
+        client.rest_client.request = mock.Mock(return_value=mock.Mock())
+
+        client.call_api('GET', 'http://example.test/api/v1/pods')
+        self.assertEqual(client.rest_client.request.call_args.kwargs['_request_timeout'], 15)
+
+        client.call_api('GET', 'http://example.test/api/v1/pods', _request_timeout=(2, 5))
+        self.assertEqual(client.rest_client.request.call_args.kwargs['_request_timeout'], (2, 5))
+
+    def test_async_default_request_timeout_applied_and_overridable(self):
+        import asyncio
+        from kubernetes.aio.client import ApiClient as AsyncApiClient
+
+        async def _run():
+            config = AsyncConfiguration(proxy='', request_timeout=(3, 10))
+            client = AsyncApiClient(configuration=config)
+            client.rest_client.request = mock.AsyncMock(return_value=mock.Mock())
+
+            await client.call_api('GET', 'http://example.test/api/v1/pods')
+            self.assertEqual(client.rest_client.request.call_args.kwargs['_request_timeout'], (3, 10))
+
+            await client.call_api('GET', 'http://example.test/api/v1/pods', _request_timeout=30)
+            self.assertEqual(client.rest_client.request.call_args.kwargs['_request_timeout'], 30)
+            await client.close()
+
+        asyncio.run(_run())
+
 
 class TestConfigurationAuthSettings(unittest.TestCase):
     """Regression tests for Configuration.auth_settings() bearer-token lookup.
