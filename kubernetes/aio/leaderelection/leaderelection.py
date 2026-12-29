@@ -39,7 +39,7 @@ _URL_ERRORS = (aiohttp.InvalidURL, aiohttp.NonHttpUrlClientError)
 """
 This package implements leader election using an annotation in a Kubernetes
 object. The onstarted_leading coroutine is run as a task, which is cancelled if
-the leader lock is obtained and then lost.
+the leader lock is obtained and then lost, or if run() is cancelled or fails.
 
 At first all candidates are considered followers. The one to create a lock or
 update an existing lock first becomes the leader and remains so until it fails
@@ -77,7 +77,33 @@ class LeaderElection:
 
             task = asyncio.create_task(onstarted_leading_coroutine)
 
-            await self.renew_loop()
+            # Nothing else refers to the watcher, so it is cancelled only along with
+            # other tasks, as when asyncio.run() shuts down. That cancels the
+            # future it waits for immediately.
+            all_cancelled = asyncio.get_running_loop().create_future()
+            watcher = asyncio.create_task(asyncio.wait_for(all_cancelled, None))
+
+            try:
+                await self.renew_loop()
+            except (Exception, asyncio.CancelledError):
+                # A second cancellation would interrupt the cleanup of the
+                # onstarted_leading task. Assume that it was cancelled if the
+                # watcher was. Otherwise wait for it, as asyncio.run() may end next.
+                if all_cancelled.cancelled():
+                    await self._call_onstopped_leading()
+                    raise
+                task.cancel()
+                try:
+                    await self._call_onstopped_leading()
+                except Exception:
+                    # Not finally: the task may be awaiting run(), which sends its
+                    # cancellation back here. Waiting for it then would never end.
+                    await asyncio.wait({task})
+                    raise
+                await asyncio.wait({task})
+                raise
+            finally:
+                watcher.cancel()
 
             # Leader lock lost - cancel the onstarted_leading coroutine if it's
             # still running. This permits onstarted_leading to clean up state
@@ -87,12 +113,15 @@ class LeaderElection:
             # Failed to update lease, run onstopped_leading callback. This is
             # preserved in order to continue to provide an interface similar to
             # the one provided by `kubernetes-client/python`.
-            if self.election_config.onstopped_leading is not None:
-                await (
-                    self.election_config.onstopped_leading()
-                    if callable(self.election_config.onstopped_leading)
-                    else self.election_config.onstopped_leading
-                )
+            await self._call_onstopped_leading()
+
+    async def _call_onstopped_leading(self) -> None:
+        if self.election_config.onstopped_leading is not None:
+            await (
+                self.election_config.onstopped_leading()
+                if callable(self.election_config.onstopped_leading)
+                else self.election_config.onstopped_leading
+            )
 
     async def acquire(self) -> bool:
         # Follower
