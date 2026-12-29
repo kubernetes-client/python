@@ -222,7 +222,8 @@ class WSClient:
         """
         out = self._all.getvalue()
         self._all = self._all.__class__()
-        self._channels = {}
+        self._channels.pop(STDOUT_CHANNEL, None)
+        self._channels.pop(STDERR_CHANNEL, None)
         return out
 
     def is_open(self) -> bool:
@@ -389,23 +390,55 @@ class WSClient:
             if hasattr(self, '_ping_stop_event') and self._ping_stop_event:
                 self._ping_stop_event.set()
 
+    @staticmethod
+    def _extract_exit_code(status: dict[str, Any]) -> int | None:
+        details = status.get('details')
+        if not isinstance(details, dict):
+            return None
+        causes = details.get('causes')
+        if not isinstance(causes, list) or not causes:
+            return None
+        cause = next(
+            (c for c in causes
+             if isinstance(c, dict) and c.get('reason') == 'ExitCode'),
+            causes[0] if isinstance(causes[0], dict) else None,
+        )
+        if cause is None:
+            return None
+        msg = cause.get('message')
+        if isinstance(msg, bool) or not isinstance(msg, (int, str)):
+            return None
+        try:
+            return int(msg)
+        except ValueError:
+            return None
+
+    @classmethod
+    def _parse_returncode(cls, err: Any) -> int | None:
+        if not err:
+            return None
+        try:
+            status = yaml.safe_load(err)
+        except yaml.YAMLError:
+            return None
+        if not isinstance(status, dict):
+            return None
+        if status.get('status') == "Success":
+            return 0
+        return cls._extract_exit_code(status)
+
     @property
     def returncode(self) -> int | None:
         """
-        The return code, A None value indicates that the process hasn't
-        terminated yet.
+        The return code. A None value indicates that the process hasn't
+        terminated yet or no valid exit status was received on ERROR_CHANNEL.
         """
         if self.is_open():
             return None
-        else:
-            if self._returncode is None:
-                err = self.read_channel(ERROR_CHANNEL)
-                err = yaml.safe_load(err)
-                if err['status'] == "Success":
-                    self._returncode = 0
-                else:
-                    self._returncode = int(err['details']['causes'][0]['message'])
-            return self._returncode
+        if self._returncode is None:
+            err = self.read_channel(ERROR_CHANNEL)
+            self._returncode = self._parse_returncode(err)
+        return self._returncode
 
     def close(self, **kwargs: Any) -> None:
         """

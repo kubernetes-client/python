@@ -18,7 +18,11 @@ from unittest.mock import MagicMock, patch
 import certifi
 
 from . import ws_client as ws_client_module
-from .ws_client import get_websocket_url, WSClient, V5_CHANNEL_PROTOCOL, V4_CHANNEL_PROTOCOL, CLOSE_CHANNEL, STDIN_CHANNEL, STDOUT_CHANNEL, STDERR_CHANNEL
+from .ws_client import (
+    get_websocket_url, WSClient, V5_CHANNEL_PROTOCOL, V4_CHANNEL_PROTOCOL,
+    CLOSE_CHANNEL, STDIN_CHANNEL, STDOUT_CHANNEL, STDERR_CHANNEL,
+    ERROR_CHANNEL,
+)
 from .ws_client import websocket_proxycare
 from kubernetes.client.configuration import Configuration
 from kubernetes.client.rest import ApiValueError
@@ -1228,6 +1232,165 @@ class WSClientPingPongTest(unittest.TestCase):
                     mock_pong.assert_called_once_with(ping_payload)
                 finally:
                     pf.close()
+        finally:
+            server_sock.close()
+            client_sock.close()
+
+
+class WSClientReturnCodeTest(unittest.TestCase):
+
+    def setUp(self):
+        self.config_mock = MagicMock()
+        self.config_mock.assert_hostname = False
+        self.config_mock.api_key = {}
+        self.config_mock.proxy = None
+        self.config_mock.ssl_ca_cert = None
+        self.config_mock.cert_file = None
+        self.config_mock.key_file = None
+        self.config_mock.verify_ssl = True
+
+    def _make_client(self, mock_ws=None, binary=False):
+        if mock_ws is None:
+            mock_ws = MagicMock()
+            mock_ws.subprotocol = V5_CHANNEL_PROTOCOL
+            mock_ws.connected = True
+        with patch.object(ws_client_module, 'create_websocket') as mock_create:
+            mock_create.return_value = mock_ws
+            return WSClient(
+                self.config_mock, "wss://test", headers=None,
+                capture_all=True, binary=binary)
+
+    def test_returncode_none_while_open(self):
+        client = self._make_client()
+        self.assertIsNone(client.returncode)
+
+    def test_returncode_success_and_idempotent(self):
+        client = self._make_client()
+        client._connected = False
+        client._channels[ERROR_CHANNEL] = (
+            '{"metadata": {}, "status": "Success"}'
+        )
+        self.assertEqual(client.returncode, 0)
+        self.assertEqual(client.returncode, 0)
+
+    def test_returncode_nonzero_exit_code(self):
+        client = self._make_client()
+        client._connected = False
+        client._channels[ERROR_CHANNEL] = (
+            '{"metadata": {}, "status": "Failure", '
+            '"reason": "NonZeroExitCode", '
+            '"details": {"causes": [{"reason": "ExitCode", "message": "1"}]}}'
+        )
+        self.assertEqual(client.returncode, 1)
+        self.assertEqual(client.returncode, 1)
+
+    def test_returncode_prefers_exit_code_cause(self):
+        client = self._make_client()
+        client._connected = False
+        client._channels[ERROR_CHANNEL] = (
+            '{"status": "Failure", "details": {"causes": ['
+            '{"reason": "Other", "message": "99"}, '
+            '{"reason": "ExitCode", "message": "42"}]}}'
+        )
+        self.assertEqual(client.returncode, 42)
+
+    def test_returncode_binary_valid_payload(self):
+        for payload, expected in (
+            (b'{"metadata": {}, "status": "Success"}', 0),
+            (
+                b'{"status": "Failure", "details": '
+                b'{"causes": [{"reason": "ExitCode", "message": "7"}]}}',
+                7,
+            ),
+        ):
+            with self.subTest(expected=expected):
+                client = self._make_client(binary=True)
+                client._connected = False
+                client._channels[ERROR_CHANNEL] = payload
+                self.assertEqual(client.returncode, expected)
+
+    def test_returncode_empty_error_channel_returns_none(self):
+        client = self._make_client()
+        client._connected = False
+        self.assertIsNone(client.returncode)
+
+    def test_returncode_binary_empty_error_channel_returns_none(self):
+        client = self._make_client(binary=True)
+        client._connected = False
+        self.assertIsNone(client.returncode)
+
+    def test_returncode_malformed_or_invalid_payloads_return_none(self):
+        payloads = (
+            '{"status": "Failure", "message": "internal error"}',
+            '{"status": "Failure", "details": null}',
+            '{"status": "Failure", "details": {"causes": []}}',
+            '{"status": "Failure", "details": {"causes": ["bad"]}}',
+            '{"status": "Failure", "details": {"causes": [{}]}}',
+            '{"status": "Failure", "details": {"causes": [{"message": "x"}]}}',
+            '{"status": "Failure", '
+            '"details": {"causes": [{"message": true}]}}',
+            '{"status": "Failure", '
+            '"details": {"causes": [{"message": false}]}}',
+            '{"status": "Failure", "details": {"causes": [{"message": 1.5}]}}',
+            'not-a-dict',
+            ':\n  - [unclosed',
+        )
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                client = self._make_client()
+                client._connected = False
+                client._channels[ERROR_CHANNEL] = payload
+                self.assertIsNone(client.returncode)
+
+    def test_returncode_binary_invalid_yaml_bytes_returns_none(self):
+        client = self._make_client(binary=True)
+        client._connected = False
+        client._channels[ERROR_CHANNEL] = b'\x80\x81'
+        self.assertIsNone(client.returncode)
+
+    def test_read_all_preserves_error_channel_for_returncode(self):
+        client = self._make_client()
+        client._buffer(STDOUT_CHANNEL, "hello")
+        client._buffer(STDERR_CHANNEL, "err")
+        client._buffer(
+            ERROR_CHANNEL,
+            '{"status": "Failure", "details": {"causes": [{"message": "2"}]}}'
+        )
+        client._connected = False
+
+        self.assertEqual(client.read_all(), "helloerr")
+        self.assertNotIn(STDOUT_CHANNEL, client._channels)
+        self.assertNotIn(STDERR_CHANNEL, client._channels)
+        self.assertEqual(client.returncode, 2)
+
+    def test_run_forever_read_all_and_returncode_over_socket(self):
+        server_sock, client_sock = socket.socketpair()
+        try:
+            ws = websocket.WebSocket()
+            ws.sock = client_sock
+            ws.connected = True
+
+            client = self._make_client(mock_ws=ws)
+
+            stdout_frame = websocket.ABNF(
+                1, 0, 0, 0, websocket.ABNF.OPCODE_BINARY, 0,
+                bytes([STDOUT_CHANNEL]) + b'out\n').format()
+            err_payload = (
+                b'{"metadata":{},"status":"Failure",'
+                b'"reason":"NonZeroExitCode",'
+                b'"details":{"causes":[{"reason":"ExitCode","message":"1"}]}}'
+            )
+            error_frame = websocket.ABNF(
+                1, 0, 0, 0, websocket.ABNF.OPCODE_BINARY, 0,
+                bytes([ERROR_CHANNEL]) + err_payload).format()
+            close_frame = websocket.ABNF(
+                1, 0, 0, 0, websocket.ABNF.OPCODE_CLOSE, 0,
+                b'\x03\xe8').format()
+            server_sock.sendall(stdout_frame + error_frame + close_frame)
+
+            client.run_forever(timeout=5)
+            self.assertEqual(client.read_all(), 'out\n')
+            self.assertEqual(client.returncode, 1)
         finally:
             server_sock.close()
             client_sock.close()
