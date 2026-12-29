@@ -26,7 +26,7 @@ from urllib3.exceptions import ProtocolError
 from kubernetes import client, config
 from kubernetes.client import ApiException
 
-from .watch import Watch
+from .watch import Watch, iter_resp_lines
 
 
 class WatchTests(unittest.TestCase):
@@ -389,6 +389,16 @@ class WatchTests(unittest.TestCase):
             amt=None, decode_content=False)
         fake_resp.close.assert_called_once()
         fake_resp.release_conn.assert_called_once()
+
+    def test_iter_resp_lines_with_many_lines_in_one_segment(self):
+        """A response with a known length arrives as a single segment."""
+        lines = [f"line {i}" for i in range(20000)]
+        resp = Mock()
+        resp.stream = Mock(return_value=["\n".join(lines).encode() + b"\nend"])
+
+        self.assertEqual(
+            list(iter_resp_lines(resp, yield_unterminated_line=True)),
+            lines + ["end"])
 
     def test_watch_for_follow_yields_last_line_without_newline(self):
         cases = [
