@@ -1345,7 +1345,7 @@ class WSClientReturnCodeTest(unittest.TestCase):
     def test_returncode_binary_invalid_yaml_bytes_returns_none(self):
         client = self._make_client(binary=True)
         client._connected = False
-        client._channels[ERROR_CHANNEL] = b'\xff\xfe'
+        client._channels[ERROR_CHANNEL] = b'\x80\x81'
         self.assertIsNone(client.returncode)
 
     def test_read_all_preserves_error_channel_for_returncode(self):
