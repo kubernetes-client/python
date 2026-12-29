@@ -69,13 +69,8 @@ class LeaderElection:
                 "%s successfully acquired lease", self.election_config.lock.identity
             )
 
-            onstarted_leading_coroutine = (
-                self.election_config.onstarted_leading()
-                if callable(self.election_config.onstarted_leading)
-                else self.election_config.onstarted_leading
-            )
-
-            task = asyncio.create_task(onstarted_leading_coroutine)
+            leading_failed = asyncio.Event()
+            task = asyncio.create_task(self.run_onstarted_leading(leading_failed))
 
             # Nothing else refers to the watcher, so it is cancelled only along with
             # other tasks, as when asyncio.run() shuts down. That cancels the
@@ -84,7 +79,7 @@ class LeaderElection:
             watcher = asyncio.create_task(asyncio.wait_for(all_cancelled, None))
 
             try:
-                await self.renew_loop()
+                await self.renew_loop(leading_failed)
             except (Exception, asyncio.CancelledError):
                 # A second cancellation would interrupt the cleanup of the
                 # onstarted_leading task. Assume that it was cancelled if the
@@ -110,7 +105,7 @@ class LeaderElection:
             # that might not be accessible to onstopped_leading.
             task.cancel()
 
-            # Failed to update lease, run onstopped_leading callback. This is
+            # No longer leading, run onstopped_leading callback. This is
             # preserved in order to continue to provide an interface similar to
             # the one provided by `kubernetes-client/python`.
             await self._call_onstopped_leading()
@@ -136,7 +131,20 @@ class LeaderElection:
 
             await asyncio.sleep(retry_period)
 
-    async def renew_loop(self) -> None:
+    async def run_onstarted_leading(self, leading_failed: asyncio.Event) -> None:
+        # Record whether the callback raised. Without this the lease keeps being
+        # renewed even though the work it protects is no longer running.
+        try:
+            await (
+                self.election_config.onstarted_leading()
+                if callable(self.election_config.onstarted_leading)
+                else self.election_config.onstarted_leading
+            )
+        except Exception:
+            logger.exception("onstarted_leading raised an exception, stopping leading")
+            leading_failed.set()
+
+    async def renew_loop(self, leading_failed: asyncio.Event | None = None) -> None:
         # Leader
         logger.debug(
             "Leader has entered renew loop and will try to update lease continuously"
@@ -150,6 +158,11 @@ class LeaderElection:
                 await asyncio.sleep(retry_period)
 
         while True:
+            # onstarted_leading raised, so stop renewing a lease that no longer
+            # protects anything and let run() call onstopped_leading.
+            if leading_failed is not None and leading_failed.is_set():
+                return
+
             # The deadline also cancels a renew request that is still in
             # flight, so a request that never returns cannot keep this
             # candidate leading indefinitely. asyncio.wait() is used because
