@@ -245,7 +245,10 @@ class Watch(object):
                 else:
                     raise
 
-            line = line.decode('utf8')
+            # Replace invalid UTF-8, such as a log line from a program that
+            # writes another encoding, instead of failing the whole stream;
+            # the sync Watch decodes the same way.
+            line = line.decode('utf8', errors='replace')
 
             # Special case for faster log streaming
             if self.return_type in ('str', str):

@@ -114,6 +114,47 @@ class WatchTest(IsolatedAsyncioTestCase):
             _preload_content=False, follow=True)
         fake_resp.release.assert_called_once_with()
 
+    async def test_watch_for_follow_replaces_invalid_utf8(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock()
+        fake_resp.release = Mock()
+        # 0xe9 is "é" in Latin-1 and not valid UTF-8 on its own.
+        fake_resp.content.readline.side_effect = [
+            b'caf\xe9\n', 'café\n'.encode('utf8'), b'',
+            AssertionError('Should not have been called')]
+
+        fake_api = Mock()
+        fake_api.read_namespaced_pod_log = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.read_namespaced_pod_log.__doc__ = ':param follow:\n:type follow: bool\n:rtype: str'
+
+        logs = []
+        async with Watch() as watch:
+            async for e in watch.stream(fake_api.read_namespaced_pod_log):
+                logs.append(e)
+
+        self.assertListEqual(logs, ['caf\ufffd\n', 'café\n'])
+
+    async def test_watch_replaces_invalid_utf8_in_event(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock()
+        fake_resp.release = Mock()
+        event = b'{"type": "ADDED", "object": {"metadata": {"name": "caf\xe9"}}}\n'
+        fake_resp.content.readline.side_effect = [event, b'']
+
+        fake_api = Mock()
+        fake_api.get_namespaces = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        events = []
+        async with Watch() as watch:
+            async for e in watch.stream(fake_api.get_namespaces, timeout_seconds=10):
+                events.append(e)
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]['object'].metadata.name, 'caf\ufffd')
+
     async def test_watch_k8s_empty_response(self):
         """Stop the iterator when the response is empty.
 
