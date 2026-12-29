@@ -262,6 +262,11 @@ class Watch(object):
                     continue
                 raise StopAsyncIteration
 
+            # A blank line is not an event, as in the sync Watch: skip it
+            # without touching the one-time 410 retry.
+            if line.isspace():
+                continue
+
             # retry 410 error only once
             try:
                 event = self.unmarshal_event(line, self.return_type)

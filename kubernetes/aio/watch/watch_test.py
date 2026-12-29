@@ -467,6 +467,63 @@ class WatchTest(IsolatedAsyncioTestCase):
                 async for e in stream: # noqa
                     pass
 
+    async def test_watch_skips_blank_lines(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock()
+        fake_resp.release = Mock()
+        event = {
+            "type": "ADDED",
+            "object": {"metadata": {"name": "test0", "resourceVersion": "1"},
+                       "spec": {}, "status": {}},
+        }
+        fake_resp.content.readline.side_effect = [
+            b"\n", json.dumps(event).encode('utf8') + b"\n", b"\r\n", b""]
+
+        fake_api = Mock()
+        fake_api.get_namespaces = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        events = []
+        async with Watch() as watch:
+            async for e in watch.stream(fake_api.get_namespaces, timeout_seconds=10):
+                events.append(e)
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]['type'], "ADDED")
+        self.assertEqual(events[0]['object'].metadata.name, "test0")
+
+    async def test_watch_blank_line_does_not_reset_410_retry(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock()
+        fake_resp.release = Mock()
+        mock_410 = {
+            'type': 'ERROR',
+            'object': {
+                'kind': 'Status', 'apiVersion': 'v1', 'metadata': {},
+                'status': 'Failure', 'reason': 'Gone', 'code': 410,
+                'message': 'too old resource version: 1 (8146471)',
+            }
+        }
+        # Every response is a blank line followed by 410 Gone. The watch must
+        # retry once and then raise, not reconnect forever.
+        fake_resp.content.readline.side_effect = [
+            b"\n", json.dumps(mock_410).encode('utf8'),
+            b"\n", json.dumps(mock_410).encode('utf8'),
+            AssertionError('Should not have been called')]
+
+        fake_api = Mock()
+        fake_api.get_namespaces = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.get_namespaces.__doc__ = ':rtype: V1NamespaceList'
+
+        with self.assertRaisesRegex(
+                kubernetes.aio.client.exceptions.ApiException, r'\(410\)'):
+            async with Watch() as watch:
+                async for e in watch.stream(fake_api.get_namespaces):  # noqa
+                    pass
+        self.assertEqual(fake_api.get_namespaces.call_count, 2)
+
     async def test_watch_timeout_with_resource_version(self):
         fake_resp = Mock()
         fake_resp.content.readline = AsyncMock()
