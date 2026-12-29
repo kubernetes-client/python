@@ -64,6 +64,12 @@ class TestFormatQuantity(unittest.TestCase):
             format_quantity(0.3, "m", quantize=Decimal("0.01")), "300.00m"
         )
 
+    def test_format_quantity_quantizes_without_a_suffix(self):
+        value = Decimal("1.2345")
+        self.assertEqual(format_quantity(value, "", quantize=Decimal("0.01")), "1.23")
+        self.assertEqual(format_quantity(value, "", quantize=Decimal(0)), "1")
+        self.assertEqual(format_quantity(value, ""), "1.2345")
+
     def test_format_quantity_rejects_an_unknown_suffix(self):
         # An unknown suffix is a ValueError, not the KeyError a bare dict lookup
         # would raise.
