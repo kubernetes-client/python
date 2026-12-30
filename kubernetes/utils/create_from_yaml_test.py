@@ -61,6 +61,20 @@ class TestCreateFromDirectoryOrder(unittest.TestCase):
 
         self.assertEqual(sorted(names), applied)
 
+    def test_only_yaml_and_json_files_are_read(self):
+        names = ['.DS_Store', 'README.md', 'a.yaml', 'b.yml', 'c.json']
+        with tempfile.TemporaryDirectory() as yaml_dir:
+            for name in names:
+                with open(os.path.join(yaml_dir, name), 'w') as f:
+                    f.write('')
+
+            with mock.patch.object(
+                    create_from_yaml_module, 'create_from_yaml') as create:
+                create_from_directory(None, yaml_dir=yaml_dir)
+
+        read = [os.path.basename(call.args[1]) for call in create.call_args_list]
+        self.assertEqual(['a.yaml', 'b.yml', 'c.json'], read)
+
 
 class TestCreateFromDict(unittest.TestCase):
 

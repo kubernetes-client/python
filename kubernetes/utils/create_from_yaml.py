@@ -89,9 +89,10 @@ def create_from_directory(
         os.path.join(yaml_dir, i)
         for i in sorted(os.listdir(yaml_dir))
         if os.path.isfile(os.path.join(yaml_dir, i))
+        and i.endswith((".yaml", ".yml", ".json"))
     ]
     if not files:
-        raise ValueError("`yaml_dir` contains no files")
+        raise ValueError("`yaml_dir` contains no YAML or JSON files")
 
     failures = []
     k8s_objects_all = []
