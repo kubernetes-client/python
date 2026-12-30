@@ -15,6 +15,7 @@
 import datetime
 import json
 import logging
+import math
 import sys
 import threading
 import time
@@ -261,9 +262,18 @@ class LeaderElection:
             self.observed_record = old_election_record
             self.observed_time_milliseconds = int(time.time() * 1000)
 
+        # Use the duration recorded by the holder, or our own if that is not a
+        # positive finite number.
+        try:
+            lease_duration = float(str(observed_record.lease_duration))
+        except ValueError:
+            lease_duration = 0
+        if not 0 < lease_duration < math.inf:
+            lease_duration = self.election_config.lease_duration
+
         # If This candidate is not the leader and lease duration is yet to finish
         if (self.election_config.lock.identity != observed_record.holder_identity
-                and self.observed_time_milliseconds + self.election_config.lease_duration * 1000 > int(now_timestamp * 1000)):
+                and self.observed_time_milliseconds + lease_duration * 1000 > int(now_timestamp * 1000)):
             logger.info("yet to finish lease_duration, lease held by {} and has not expired".format(old_election_record.holder_identity))
             return False
 
