@@ -135,6 +135,41 @@ class TestParseQuantity(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(parse_quantity(value), expected)
 
+    def test_rejects_numbers_go_does_not_parse_without_a_suffix(self):
+        cases = (
+            "1_000",
+            "1_0",
+            "1e1_0",
+            "\uff11\uff12",  # fullwidth digits
+            "\u0661\u0662",  # Arabic-Indic digits
+            "Infinity",
+            "NaN",
+            "1e",
+            "e3",
+            "1e3.5",
+        )
+        for value in cases:
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError,
+                                            "Invalid number format"):
+                    parse_quantity(value)
+
+    def test_parses_plain_numbers_without_a_suffix(self):
+        cases = {
+            "0": Decimal("0"),
+            "100": Decimal("100"),
+            "+1": Decimal("1"),
+            "-1": Decimal("-1"),
+            ".5": Decimal("0.5"),
+            "5.": Decimal("5"),
+            "1.25": Decimal("1.25"),
+            " 100": Decimal("100"),
+            "100 ": Decimal("100"),
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(parse_quantity(value), expected)
+
     def test_parses_plain_decimal_notation_with_a_suffix(self):
         cases = {
             "1k": Decimal("1000"),
