@@ -73,6 +73,8 @@ async def create_from_yaml(
         k8s_objects = []
         # Load all documents from a single YAML file
         for yml_document in yml_document_all:
+            if yml_document is None:
+                continue
             try:
                 created = await create_from_dict(k8s_client, yml_document,
                                                  verbose, namespace=namespace,
