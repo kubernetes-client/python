@@ -16,6 +16,7 @@ Submodules
    kubernetes.utils.metrics
    kubernetes.utils.quantity
    kubernetes.utils.quantity_test
+   kubernetes.utils.resource_quota
    kubernetes.utils.rest_test
    kubernetes.utils.retry
    kubernetes.utils.retry_test

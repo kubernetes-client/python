@@ -18,7 +18,7 @@ import sys
 KUBERNETES_BRANCH = "release-1.38"
 
 # client version for packaging and releasing.
-CLIENT_VERSION = "38.0.0+snapshot"
+CLIENT_VERSION = "38.0.0a1"
 
 # Name of the release package
 PACKAGE_NAME = "kubernetes"

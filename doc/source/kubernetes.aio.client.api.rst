@@ -60,7 +60,6 @@ Submodules
    kubernetes.aio.client.api.resource_api
    kubernetes.aio.client.api.resource_v1_api
    kubernetes.aio.client.api.resource_v1alpha3_api
-   kubernetes.aio.client.api.resource_v1beta1_api
    kubernetes.aio.client.api.resource_v1beta2_api
    kubernetes.aio.client.api.scheduling_api
    kubernetes.aio.client.api.scheduling_v1_api
