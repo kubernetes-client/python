@@ -18,6 +18,7 @@ import json
 import unittest
 from collections.abc import Callable
 from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
 
 import aiohttp
 
@@ -707,6 +708,50 @@ class LeaderElectionTest(IsolatedAsyncioTestCase):
             onstopped_leading=on_stopped_leading,
         )
         await leaderelection.LeaderElection(config).run()
+
+
+class LeaseDurationTest(IsolatedAsyncioTestCase):
+    async def assert_lease_expiry(
+        self, own_duration, recorded_duration, before, after
+    ) -> None:
+        async def on_renew():
+            return True
+
+        record = LeaderElectionRecord("holder", recorded_duration, "then", "then")
+        lock = RenewHookLock(on_renew)
+        lock.leader_record.append(record)
+        config = electionconfig.Config(
+            lock=lock,
+            lease_duration=own_duration,
+            renew_deadline=3,
+            retry_period=1,
+            onstarted_leading=on_renew,
+            onstopped_leading=None,
+        )
+        election = leaderelection.LeaderElection(config)
+
+        with patch.object(leaderelection.time, "time", return_value=100) as clock:
+            self.assertFalse(await election.try_acquire_or_renew())
+            clock.return_value = 100 + before
+            self.assertFalse(await election.try_acquire_or_renew())
+            self.assertIs(record, lock.leader_record[0])
+            clock.return_value = 100 + after
+            self.assertTrue(await election.try_acquire_or_renew())
+            self.assertEqual("mock", lock.leader_record[0].holder_identity)
+
+    async def test_shorter_candidate_duration_waits_for_holder(self) -> None:
+        await self.assert_lease_expiry(4, "30", before=5, after=30)
+
+    async def test_longer_candidate_duration_uses_holder_duration(self) -> None:
+        await self.assert_lease_expiry(30, 4, before=3, after=5)
+
+    async def test_fractional_holder_duration(self) -> None:
+        await self.assert_lease_expiry(30, "17.5", before=17.25, after=17.75)
+
+    async def test_invalid_holder_duration_falls_back_to_candidate(self) -> None:
+        for duration in ("invalid", [], True, 10**400, "nan", "inf", "0", "-5"):
+            with self.subTest(duration=duration):
+                await self.assert_lease_expiry(4, duration, before=3, after=5)
 
 
 class RenewHookLock(BaseLock):

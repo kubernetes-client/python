@@ -654,5 +654,38 @@ class LeaderTransitionsTest(unittest.TestCase):
         self.assertEqual(3, lock.written.leader_transitions)
 
 
+class LeaseDurationTest(unittest.TestCase):
+    def assert_lease_expiry(self, own_duration, recorded_duration, before, after):
+        record = LeaderElectionRecord("holder", recorded_duration, "then", "then")
+        lock = RecordingLock("candidate", record)
+        config = electionconfig.Config(
+            lock=lock, lease_duration=own_duration, renew_deadline=3, retry_period=1,
+            onstarted_leading=lambda: None, onstopped_leading=None)
+        election = leaderelection.LeaderElection(config)
+
+        with patch.object(leaderelection.time, "time", return_value=100) as clock:
+            self.assertFalse(election.try_acquire_or_renew())
+            clock.return_value = 100 + before
+            self.assertFalse(election.try_acquire_or_renew())
+            self.assertIsNone(lock.written)
+            clock.return_value = 100 + after
+            self.assertTrue(election.try_acquire_or_renew())
+            self.assertEqual("candidate", lock.written.holder_identity)
+
+    def test_shorter_candidate_duration_waits_for_holder(self):
+        self.assert_lease_expiry(4, "30", before=5, after=30)
+
+    def test_longer_candidate_duration_uses_holder_duration(self):
+        self.assert_lease_expiry(30, 4, before=3, after=5)
+
+    def test_fractional_holder_duration(self):
+        self.assert_lease_expiry(30, "17.5", before=17.25, after=17.75)
+
+    def test_invalid_holder_duration_falls_back_to_candidate(self):
+        for duration in ("invalid", [], True, 10**400, "nan", "inf", "0", "-5"):
+            with self.subTest(duration=duration):
+                self.assert_lease_expiry(4, duration, before=3, after=5)
+
+
 if __name__ == '__main__':
     unittest.main()
