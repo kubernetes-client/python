@@ -1,4 +1,8 @@
-# v38.0.0+snapshot
+# Breaking Change from v37.0.3
+
+Individual built-in DELETE methods now return the deleted resource model or V1Status. If you read these responses as dictionaries, switch to model attributes and use isinstance(result, V1Status) to distinguish a Status from the resource. For _with_http_info methods, read the model from the first tuple item in the synchronous client or from response.data in the asyncio client.
+
+# v38.0.0a1
 
 Kubernetes API Version: v1.38.0
 
