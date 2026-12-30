@@ -31,6 +31,9 @@ _EXPONENTS = {
 _BINARY_PREFIXES = "KMGTPE"
 
 _PLAIN_DECIMAL_RE = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+# Without a suffix the number may also carry a decimal exponent ("1e3").
+_DECIMAL_WITH_EXPONENT_RE = re.compile(
+    r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 # A quantity cannot hold more precision than one nano unit, and the API server
 # rounds anything finer up to it.
@@ -98,7 +101,12 @@ def parse_quantity(quantity: str | int | float | Decimal) -> Decimal:
         number = quantity[:-1]
         suffix = quantity[-1:]
 
-    if suffix is not None and not _PLAIN_DECIMAL_RE.fullmatch(str(number).strip()):
+    # Decimal() also reads forms that resource.ParseQuantity rejects, such as
+    # "1_000", "Infinity" or non-ASCII digits, so check the number first. A
+    # number with a suffix can't have an exponent ("1e3k" is invalid).
+    number_re = (_PLAIN_DECIMAL_RE if suffix is not None
+                 else _DECIMAL_WITH_EXPONENT_RE)
+    if not number_re.fullmatch(str(number).strip()):
         raise ValueError("Invalid number format: {}".format(number))
 
     try:
