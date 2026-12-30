@@ -26,6 +26,13 @@ if TYPE_CHECKING:
     from .kube_config import ConfigNode
 
 
+async def _read_all(stream: asyncio.StreamReader | None) -> bytes:
+    """Read a subprocess pipe to the end, or return b'' if it isn't piped."""
+    if stream is None:
+        return b''
+    return await stream.read()
+
+
 class ExecProvider(object):
     """
     Implementation of the proposal for out-of-tree client authentication providers
@@ -90,18 +97,23 @@ class ExecProvider(object):
         self.env['KUBERNETES_EXEC_INFO'] = json.dumps(kubernetes_exec_info)
 
         # None inherits the terminal's stdin; a non-interactive plugin gets
-        # /dev/null instead, like Go's nil Stdin in client-go.
+        # /dev/null instead, like Go's nil Stdin in client-go. An interactive
+        # plugin also keeps the terminal's stderr, as in the sync provider, so
+        # a login prompt it writes there is shown; otherwise stderr is
+        # captured for the error message.
         stdin = None if is_interactive else asyncio.subprocess.DEVNULL
+        stderr_pipe = None if is_interactive else asyncio.subprocess.PIPE
         cmd_exec = asyncio.create_subprocess_exec(*self.args,
                                                   env=self.env,
                                                   stdin=stdin,
                                                   stdout=asyncio.subprocess.PIPE,
-                                                  stderr=asyncio.subprocess.PIPE)
+                                                  stderr=stderr_pipe)
         proc = await cmd_exec
         assert proc.stdout is not None
-        assert proc.stderr is not None
-        stdout = await proc.stdout.read()
-        stderr = await proc.stderr.read()
+        # Read both pipes at the same time: a plugin that fills the stderr
+        # pipe before it closes stdout would otherwise wait forever.
+        stdout, stderr = await asyncio.gather(
+            proc.stdout.read(), _read_all(proc.stderr))
         exit_code = await proc.wait()
 
         if exit_code != 0:
