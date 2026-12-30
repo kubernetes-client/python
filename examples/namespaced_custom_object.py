@@ -17,7 +17,11 @@ Uses a Custom Resource Definition (CRD) to create a custom object, in this case
 a CronTab. This example use an example CRD from this tutorial:
 https://kubernetes.io/docs/tasks/access-kubernetes-api/custom-resources/custom-resource-definitions/
 
-The following yaml manifest has to be applied first for namespaced scoped CRD:
+The following yaml manifest has to be applied first for namespaced scoped CRD.
+Note the `subresources: status: {}` entry: the CRD must declare the status
+subresource before `get_namespaced_custom_object_status` and
+`patch_namespaced_custom_object_status` can be used. Without it, the status
+endpoint does not exist and those calls return a 404 error.
 
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -42,13 +46,20 @@ spec:
                   type: string
                 replicas:
                   type: integer
+            status:
+              type: object
+              properties:
+                ready:
+                  type: boolean
+      subresources:
+        status: {}
   scope: Namespaced
   names:
     plural: crontabs
     singular: crontab
     kind: CronTab
     shortNames:
-    - ct
+      - ct
 """
 
 from pprint import pprint
@@ -58,26 +69,25 @@ from kubernetes import client, config
 
 def main():
     config.load_kube_config()
-
     api = client.CustomObjectsApi()
-
-    # it's my custom resource defined as Dict
+    # it's my custom resource! It's a CronTab! :)
     my_resource = {
         "apiVersion": "stable.example.com/v1",
         "kind": "CronTab",
         "metadata": {"name": "my-new-cron-object"},
         "spec": {
             "cronSpec": "* * * * */5",
-            "image": "my-awesome-cron-image"
+            "image": "my-awesome-cron-image",
+        },
+    }
+
+    patch_body = {
+        "spec": {
+            "cronSpec": "* * * * */10",
+            "image": "my-awesome-cron-image",
         }
     }
 
-    # patch to update the `spec.cronSpec` field
-    patch_body = {
-        "spec": {"cronSpec": "* * * * */10", "image": "my-awesome-cron-image"}
-    }
-
-    # create the resource
     api.create_namespaced_custom_object(
         group="stable.example.com",
         version="v1",
@@ -87,35 +97,59 @@ def main():
     )
     print("Resource created")
 
-    # get the resource and print out data
+    # get the resource
     resource = api.get_namespaced_custom_object(
-        group="stable.example.com",
-        version="v1",
         name="my-new-cron-object",
         namespace="default",
+        group="stable.example.com",
+        version="v1",
         plural="crontabs",
     )
     print("Resource details:")
     pprint(resource)
 
-    # patch the namespaced custom object to update the `spec.cronSpec` field
+    # patch the resource
     patch_resource = api.patch_namespaced_custom_object(
-        group="stable.example.com",
-        version="v1",
         name="my-new-cron-object",
         namespace="default",
+        group="stable.example.com",
+        version="v1",
         plural="crontabs",
         body=patch_body,
     )
     print("Resource details:")
     pprint(patch_resource)
 
-    # delete it
-    api.delete_namespaced_custom_object(
-        group="stable.example.com",
-        version="v1",
+    # get the status subresource. This is only available because the
+    # CRD above declares `subresources: status: {}` for this version.
+    status = api.get_namespaced_custom_object_status(
         name="my-new-cron-object",
         namespace="default",
+        group="stable.example.com",
+        version="v1",
+        plural="crontabs",
+    )
+    print("Resource status:")
+    pprint(status)
+
+    # patch the status subresource
+    patch_status = api.patch_namespaced_custom_object_status(
+        name="my-new-cron-object",
+        namespace="default",
+        group="stable.example.com",
+        version="v1",
+        plural="crontabs",
+        body={"status": {"ready": True}},
+    )
+    print("Resource status:")
+    pprint(patch_status)
+
+    # delete it
+    api.delete_namespaced_custom_object(
+        name="my-new-cron-object",
+        namespace="default",
+        group="stable.example.com",
+        version="v1",
         plural="crontabs",
         body=client.V1DeleteOptions(),
     )
