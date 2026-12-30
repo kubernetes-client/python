@@ -45,7 +45,13 @@ class ExecProvider(object):
     * caching
     """
 
-    def __init__(self, exec_config: ConfigNode) -> None:
+    def __init__(self, exec_config: ConfigNode, cwd: str | None = None,
+                 cluster: ConfigNode | None = None) -> None:
+        """
+        cwd is the directory the plugin runs in, normally the one the
+        kubeconfig was read from. cluster is the kubeconfig's cluster, sent to
+        the plugin in KUBERNETES_EXEC_INFO when provideClusterInfo is set.
+        """
         for key in ['command', 'apiVersion']:
             if key not in exec_config:
                 raise ConfigException(
@@ -62,6 +68,12 @@ class ExecProvider(object):
                 value = item['value']
                 additional_vars[name] = value
             self.env.update(additional_vars)
+        self.cluster: ConfigNode | None
+        if exec_config.safe_get('provideClusterInfo'):
+            self.cluster = cluster
+        else:
+            self.cluster = None
+        self.cwd: str | None = cwd or None
         # client-go defaults a missing interactiveMode to IfAvailable and
         # rejects any other value it doesn't know.
         self.interactive_mode: str = (
@@ -94,6 +106,14 @@ class ExecProvider(object):
         }
         if previous_response:
             kubernetes_exec_info['spec']['response'] = previous_response
+        if self.cluster:
+            # A copy, so the plugin config isn't written into the kubeconfig.
+            cluster_info = dict(self.cluster.value)
+            for extension in cluster_info.get('extensions') or []:
+                if extension.get('name') == 'client.authentication.k8s.io/exec':
+                    cluster_info['config'] = extension.get('extension')
+                    break
+            kubernetes_exec_info['spec']['cluster'] = cluster_info
         self.env['KUBERNETES_EXEC_INFO'] = json.dumps(kubernetes_exec_info)
 
         # None inherits the terminal's stdin; a non-interactive plugin gets
@@ -104,6 +124,7 @@ class ExecProvider(object):
         stdin = None if is_interactive else asyncio.subprocess.DEVNULL
         stderr_pipe = None if is_interactive else asyncio.subprocess.PIPE
         cmd_exec = asyncio.create_subprocess_exec(*self.args,
+                                                  cwd=self.cwd,
                                                   env=self.env,
                                                   stdin=stdin,
                                                   stdout=asyncio.subprocess.PIPE,

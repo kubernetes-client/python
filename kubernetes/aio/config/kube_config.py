@@ -358,7 +358,8 @@ class KubeConfigLoader(object):
                 return True
             assert self._user is not None, 'user section is required'
             base_path = self._get_base_path(self._cluster.path)
-            status = await ExecProvider(self._user['exec']).run()
+            status = await ExecProvider(
+                self._user['exec'], base_path, self._cluster).run()
             if 'token' in status:
                 self.token = "Bearer %s" % status['token']
                 if 'expirationTimestamp' in status:

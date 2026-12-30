@@ -147,7 +147,7 @@ class ExecProviderTest(IsolatedAsyncioTestCase):
         self.assertTrue(isinstance(result, dict))
         self.assertTrue('token' in result)
         self.exec_mock.assert_called_once_with('aws-iam-authenticator', 'token', '-i', 'dummy',
-                                               env=ANY, stderr=self.stderr, stdin=self.stdin, stdout=-1)
+                                               cwd=None, env=ANY, stderr=self.stderr, stdin=self.stdin, stdout=-1)
         self.process_mock.stdout.read.assert_awaited_once()
         self.process_mock.stderr.read.assert_awaited_once()
         self.process_mock.wait.assert_awaited_once()
@@ -163,7 +163,7 @@ class ExecProviderTest(IsolatedAsyncioTestCase):
         self.assertTrue(isinstance(result, dict))
         self.assertTrue('token' in result)
         self.exec_mock.assert_called_once_with('aws-iam-authenticator', 'token', '-i', 'dummy', '--mock', '90',
-                                               env=ANY, stderr=self.stderr, stdin=self.stdin, stdout=-1)
+                                               cwd=None, env=ANY, stderr=self.stderr, stdin=self.stdin, stdout=-1)
         self.process_mock.stdout.read.assert_awaited_once()
         self.process_mock.stderr.read.assert_awaited_once()
         self.process_mock.wait.assert_awaited_once()
@@ -189,10 +189,57 @@ class ExecProviderTest(IsolatedAsyncioTestCase):
                                                                         'kind': 'ExecCredential',
                                                                         'spec': {'interactive': sys.stdout.isatty()}})
         self.exec_mock.assert_called_once_with('aws-iam-authenticator', 'token', '-i', 'dummy',
-                                               env=ANY, stderr=self.stderr, stdin=self.stdin, stdout=-1)
+                                               cwd=None, env=ANY, stderr=self.stderr, stdin=self.stdin, stdout=-1)
         self.process_mock.stdout.read.assert_awaited_once()
         self.process_mock.stderr.read.assert_awaited_once()
         self.process_mock.wait.assert_awaited_once()
+
+    def _input_with_cluster(self, provide_cluster_info=True):
+        return ConfigNode('test', {
+            'command': 'aws-iam-authenticator',
+            'args': ['token', '-i', 'dummy'],
+            'apiVersion': 'client.authentication.k8s.io/v1beta1',
+            'provideClusterInfo': provide_cluster_info,
+        })
+
+    async def test_run_in_dir(self):
+        await ExecProvider(self.input_ok, '/some/directory').run()
+        self.assertEqual(self.exec_mock.call_args.kwargs['cwd'],
+                         '/some/directory')
+
+    async def test_with_cluster_info(self):
+        cluster = ConfigNode('cluster', {'server': 'name.company.com'})
+        await ExecProvider(self._input_with_cluster(), None, cluster).run()
+        self.assertEqual(self._exec_info()['spec']['cluster'],
+                         {'server': 'name.company.com'})
+
+    async def test_with_cluster_info_from_exec_extension(self):
+        cluster_value = {
+            'server': 'name.company.com',
+            'extensions': [
+                {'name': 'other', 'extension': {'namespace': 'ignored'}},
+                {
+                    'name': 'client.authentication.k8s.io/exec',
+                    'extension': {'namespace': 'myproject',
+                                  'name': 'mycluster'},
+                },
+            ],
+        }
+        cluster = ConfigNode('cluster', cluster_value)
+        await ExecProvider(self._input_with_cluster(), None, cluster).run()
+        sent = self._exec_info()['spec']['cluster']
+        self.assertEqual(sent['server'], 'name.company.com')
+        self.assertEqual(sent['config'],
+                         {'namespace': 'myproject', 'name': 'mycluster'})
+        # The kubeconfig's own cluster entry is left as it was.
+        self.assertNotIn('config', cluster_value)
+
+    async def test_without_provide_cluster_info(self):
+        cluster = ConfigNode('cluster', {'server': 'name.company.com'})
+        for config in (self.input_ok, self._input_with_cluster(False)):
+            with self.subTest(config=config.value):
+                await ExecProvider(config, None, cluster).run()
+                self.assertNotIn('cluster', self._exec_info()['spec'])
 
     def _input_with_interactive_mode(self, mode):
         return ConfigNode('test', {

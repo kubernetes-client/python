@@ -875,6 +875,35 @@ class TestKubeConfigLoader(BaseTestCase):
             active_context="exec_cred_user").load_and_set(actual)
         self.assertEqual(expected, actual)
 
+    @patch('kubernetes.aio.config.kube_config.ExecProvider.run',
+           autospec=True)
+    async def test_user_exec_cwd_and_cluster(self, mock):
+        capture = {}
+
+        async def capture_provider(exec_provider):
+            capture['cwd'] = exec_provider.cwd
+            capture['cluster'] = exec_provider.cluster
+            return {'token': 'dummy'}
+        mock.side_effect = capture_provider
+
+        expected = "/some/random/path"
+        await KubeConfigLoader(
+            config_dict=self.TEST_KUBE_CONFIG,
+            active_context="exec_cred_user",
+            config_base_path=expected).load_and_set(FakeConfig())
+        self.assertEqual(expected, capture['cwd'])
+        # exec_cred_user doesn't set provideClusterInfo.
+        self.assertIsNone(capture['cluster'])
+
+        config = copy.deepcopy(self.TEST_KUBE_CONFIG)
+        for user in config['users']:
+            if user['name'] == 'exec_cred_user':
+                user['user']['exec']['provideClusterInfo'] = True
+        await KubeConfigLoader(
+            config_dict=config,
+            active_context="exec_cred_user").load_and_set(FakeConfig())
+        self.assertEqual(capture['cluster'].value['server'], TEST_HOST)
+
     @patch('kubernetes.aio.config.kube_config.ExecProvider.run')
     async def test_user_exec_auth_certificates(self, mock):
         mock.return_value = {
