@@ -30,6 +30,18 @@ if TYPE_CHECKING:
     from kubernetes.aio.client.exceptions import ApiException
 
 
+class _Loader(yaml.loader.SafeLoader):
+    """SafeLoader without the implicit resolver for "=".
+
+    PyYAML resolves a plain "=" scalar to tag:yaml.org,2002:value but has no
+    constructor for that tag, so loading a manifest with a value such as
+    `separator: =` raises ConstructorError. The sync create_from_yaml uses the
+    same loader.
+    """
+    yaml_implicit_resolvers = yaml.loader.SafeLoader.yaml_implicit_resolvers.copy()
+    yaml_implicit_resolvers.pop("=", None)
+
+
 async def create_from_yaml(
         k8s_client: ApiClient,
         yaml_file: str | os.PathLike[str],
@@ -68,7 +80,7 @@ async def create_from_yaml(
     """
 
     with open(path.abspath(yaml_file), encoding='utf-8') as f:
-        yml_document_all = yaml.safe_load_all(f)
+        yml_document_all = yaml.load_all(f, Loader=_Loader)
         api_exceptions = []
         k8s_objects = []
         # Load all documents from a single YAML file

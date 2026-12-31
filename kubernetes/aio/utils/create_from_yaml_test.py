@@ -99,6 +99,20 @@ class CreateFromYamlTest(IsolatedAsyncioTestCase):
             [call.args[1]['metadata']['name'] for call in create.await_args_list])
         self.assertEqual(2, len(created))
 
+    async def test_equals_sign_value_is_read_as_a_string(self):
+        with tempfile.TemporaryDirectory() as yaml_dir:
+            yaml_file = os.path.join(yaml_dir, 'configmap.yaml')
+            with open(yaml_file, 'w', encoding='utf-8') as f:
+                f.write('apiVersion: v1\nkind: ConfigMap\n'
+                        'metadata: {name: x}\n'
+                        'data:\n  separator: =\n  quoted: "="\n')
+            with patch.object(
+                    create_from_yaml_module, 'create_from_yaml_single_item') as create:
+                await create_from_yaml(None, yaml_file)
+        self.assertEqual(
+            {'separator': '=', 'quoted': '='},
+            create.await_args.args[1]['data'])
+
     async def test_create_from_dict(self):
         api_client = ApiClient()
         api_client.call_api = AsyncMock()
