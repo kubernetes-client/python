@@ -227,6 +227,33 @@ class LeaseLockTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             lock.time_str_to_iso('not a time')
 
+    def test_fractional_lease_duration_is_stored_as_whole_seconds(self):
+        # Config accepts a float and the election record stores str(duration),
+        # but LeaseSpec.lease_duration_seconds is an integer. "4.0" used to
+        # raise ValueError, and a fractional duration must not be truncated
+        # below the configured lease.
+        lock = make_lock()
+        for raw, expected in (('17', 17), ('4.0', 4), ('2.5', 3)):
+            with self.subTest(raw=raw):
+                record = LeaderElectionRecord(
+                    'candidate', raw,
+                    '2026-08-29 01:02:03',
+                    '2026-08-29 01:02:03')
+                spec = lock.get_lease_spec(record)
+                self.assertEqual(expected, spec.lease_duration_seconds)
+
+    def test_create_accepts_the_float_duration_written_by_leader_election(self):
+        lock = make_lock()
+        record = LeaderElectionRecord(
+            'candidate', '4.0',
+            '2026-08-29 01:02:03',
+            '2026-08-29 01:02:03')
+
+        self.assertTrue(lock.create('lock', 'default', record))
+
+        _, body = lock.api_instance.create_namespaced_lease.call_args[0]
+        self.assertEqual(4, body.spec.lease_duration_seconds)
+
 
 if __name__ == '__main__':
     unittest.main()

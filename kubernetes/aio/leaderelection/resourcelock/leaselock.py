@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import logging
+import math
 from datetime import datetime, timezone
 
 from kubernetes.aio import client
@@ -117,7 +118,12 @@ class LeaseLock(BaseLock):
         spec.holder_identity = leader_election_record.holder_identity
 
         assert leader_election_record.lease_duration
-        spec.lease_duration_seconds = int(leader_election_record.lease_duration)
+        # Config accepts a float and the record stores str(duration), so the
+        # value may be "4.0" or "2.5". The Lease field is whole seconds;
+        # round up so the stored lease is not shorter than configured.
+        spec.lease_duration_seconds = math.ceil(
+            float(leader_election_record.lease_duration)
+        )
 
         if leader_election_record.acquire_time is not None:
             acquire_time = self.time_str_to_iso(

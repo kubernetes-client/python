@@ -14,6 +14,7 @@
 
 from datetime import datetime, timezone
 import logging
+import math
 from typing import Literal
 
 from kubernetes import client
@@ -128,7 +129,11 @@ class LeaseLock:
             )
 
         spec.holder_identity = leader_election_record.holder_identity
-        spec.lease_duration_seconds = int(leader_election_record.lease_duration)
+        # Config accepts a float and the record stores str(duration), so the
+        # value may be "4.0" or "2.5". The Lease field is whole seconds;
+        # round up so the stored lease is not shorter than configured.
+        spec.lease_duration_seconds = math.ceil(
+            float(leader_election_record.lease_duration))
         spec.acquire_time = self.time_str_to_iso(
             leader_election_record.acquire_time)
         spec.renew_time = self.time_str_to_iso(
