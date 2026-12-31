@@ -497,11 +497,22 @@ class WSClientProtocolTest(unittest.TestCase):
                 client.run_forever(timeout=(5, None))
                 mock_update.assert_called_once_with(timeout=None)
 
+    def test_websocket_call_reuses_captured_output(self):
+        for output in ("hello 🌍", b"\x00\xff"):
+            with self.subTest(output=output), \
+                    patch.object(ws_client_module, 'WSClient') as client:
+                client.return_value.read_all.return_value = output
+                response = ws_client_module.websocket_call(
+                    self.config_mock, 'GET', 'http://test/exec',
+                    binary=isinstance(output, bytes))
+                self.assertIs(response.data, output)
+                self.assertEqual(response.status, 200)
+
     def test_websocket_call_passes_tuple_request_timeout(self):
         """Verify websocket_call forwards tuple _request_timeout"""
         with patch.object(ws_client_module, 'WSClient') as mock_client_cls:
             mock_client = mock_client_cls.return_value
-            mock_client.read_all.return_value = ['output']
+            mock_client.read_all.return_value = "output"
             ws_client_module.websocket_call(
                 self.config_mock, 'GET', 'http://test/exec',
                 _request_timeout=(5, 10))

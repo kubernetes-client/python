@@ -821,10 +821,7 @@ def websocket_call(
             return client
         client.run_forever(timeout=_request_timeout)
         all_data = client.read_all()
-        if binary:
-            return WSResponse(data=all_data, status=200)
-        else:
-            return WSResponse(data='%s' % ''.join(all_data), status=200)
+        return WSResponse(data=all_data, status=200)
     except (Exception, KeyboardInterrupt, SystemExit) as e:
         raise ApiException(status=0, reason=str(e))
 
