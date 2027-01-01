@@ -224,8 +224,9 @@ class Watch(object):
         if not isinstance(content, aiohttp.StreamReader):
             return cast(bytes, await content.readline())
 
+        search_start = 0
         while True:
-            newline = self._read_buffer.find(b'\n')
+            newline = self._read_buffer.find(b'\n', search_start)
             if newline != -1:
                 line = bytes(self._read_buffer[:newline + 1])
                 del self._read_buffer[:newline + 1]
@@ -235,6 +236,7 @@ class Watch(object):
                 line = bytes(self._read_buffer)
                 self._read_buffer.clear()
                 return line
+            search_start = len(self._read_buffer)
             self._read_buffer.extend(chunk)
 
     async def next(self) -> Any:
