@@ -75,6 +75,7 @@ python examples/pod_logs.py
 ### Watching and informers
 
 - [informer_example.py](informer_example.py) — keep a local cache in sync with `SharedInformer`
+-  [aio_informer_example.py](aio_informer_example.py) -  keep a local cache in sync with the asyncio informer
 - [watch/](watch) — watch events, recover from errors, and tune timeouts (see [timeout-settings.md](watch/timeout-settings.md))
 
 ### Metrics and utilities
