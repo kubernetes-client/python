@@ -17,7 +17,11 @@ import json
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, call, create_autospec
 
+import aiohttp
+from aiohttp import web
+
 import kubernetes.aio
+from kubernetes.aio.client import ApiClient, Configuration, CoreV1Api
 from kubernetes.aio.watch import Watch
 
 
@@ -840,3 +844,135 @@ class WatchTest(IsolatedAsyncioTestCase):
         mock_read_log.assert_called_once_with(
             _preload_content=False, follow=True, timeout_seconds=0)
         fake_resp.release.assert_called_once_with()
+
+    async def test_watch_for_follow_streams_lines_over_4_mib(self):
+        long_lines = [b'x' * 4_194_303 + b'\n', b'y' * 4_194_304 + b'\n', b'tail']
+
+        async def respond(req):
+            return web.Response(body=b''.join(long_lines))
+
+        app = web.Application()
+        app.router.add_get('/api/v1/namespaces/default/pods/demo/log', respond)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, '127.0.0.1', 0)
+        await site.start()
+        try:
+            host = f'http://127.0.0.1:{runner.addresses[0][1]}'
+            async with ApiClient(Configuration(host=host)) as api:
+                async with Watch() as watch:
+                    logs = [
+                        line async for line in watch.stream(
+                            CoreV1Api(api).read_namespaced_pod_log,
+                            'demo',
+                            'default',
+                            _request_timeout=5,
+                        )
+                    ]
+        finally:
+            await runner.cleanup()
+
+        self.assertEqual([line.encode('utf8') for line in logs], long_lines)
+
+    async def test_watch_stream_reader_buffers_split_and_multiple_lines(self):
+        reader = aiohttp.StreamReader(
+            protocol=Mock(), limit=64, loop=asyncio.get_running_loop())
+        reader.feed_data(b'first\nsec')
+        reader.feed_data(b'ond\nthird')
+        reader.feed_eof()
+
+        fake_resp = Mock()
+        fake_resp.content = reader
+        fake_resp.release = Mock()
+
+        read_log = create_autospec(_watch_operation, return_value=fake_resp)
+        read_log.__doc__ = ':param follow:\n:rtype: str'
+
+        async with Watch() as watch:
+            logs = [line async for line in watch.stream(read_log)]
+
+        self.assertEqual(logs, ['first\n', 'second\n', 'third'])
+        fake_resp.release.assert_called_once_with()
+
+    async def test_watch_reconnect_clears_buffered_partial_line(self):
+        first_reader = Mock(spec=aiohttp.StreamReader)
+        first_reader.readany = AsyncMock(
+            side_effect=[b'{"partial":', asyncio.TimeoutError()])
+        first_resp = Mock()
+        first_resp.content = first_reader
+        first_resp.close = Mock()
+        first_resp.release = Mock()
+
+        added = {"type": "ADDED", "object": {"metadata": {"resourceVersion": "2"}}}
+        second_reader = aiohttp.StreamReader(
+            protocol=Mock(), limit=64, loop=asyncio.get_running_loop())
+        second_reader.feed_data(json.dumps(added).encode('utf8') + b'\n')
+        second_reader.feed_eof()
+        second_resp = Mock()
+        second_resp.content = second_reader
+        second_resp.close = Mock()
+        second_resp.release = Mock()
+
+        list_objects = create_autospec(
+            _watch_operation, side_effect=[first_resp, second_resp])
+
+        events = []
+        async with Watch() as watch:
+            async for event in watch.stream(list_objects, resource_version='1'):
+                events.append(event)
+                watch.stop()
+
+        self.assertEqual(events, [dict(added, raw_object=added['object'])])
+        first_resp.close.assert_called_once_with()
+        self.assertEqual(list_objects.call_args_list, [
+            call(_preload_content=False, watch=True, resource_version='1'),
+            call(_preload_content=False, watch=True, resource_version='1'),
+        ])
+
+    async def test_watch_410_reconnect_clears_buffered_trailing_bytes(self):
+        mock_410 = {
+            'type': 'ERROR',
+            'object': {
+                'kind': 'Status',
+                'apiVersion': 'v1',
+                'metadata': {},
+                'status': 'Failure',
+                'message': 'too old resource version: 1 (8146471)',
+                'reason': 'Gone',
+                'code': 410,
+            },
+        }
+        first_reader = aiohttp.StreamReader(
+            protocol=Mock(), limit=64, loop=asyncio.get_running_loop())
+        first_reader.feed_data(json.dumps(mock_410).encode('utf8') + b'\n{"stale":')
+        first_reader.feed_eof()
+        first_resp = Mock()
+        first_resp.content = first_reader
+        first_resp.close = Mock()
+        first_resp.release = Mock()
+
+        added = {"type": "ADDED", "object": {"metadata": {"resourceVersion": "2"}}}
+        second_reader = aiohttp.StreamReader(
+            protocol=Mock(), limit=64, loop=asyncio.get_running_loop())
+        second_reader.feed_data(json.dumps(added).encode('utf8') + b'\n')
+        second_reader.feed_eof()
+        second_resp = Mock()
+        second_resp.content = second_reader
+        second_resp.close = Mock()
+        second_resp.release = Mock()
+
+        list_objects = create_autospec(
+            _watch_operation, side_effect=[first_resp, second_resp])
+
+        events = []
+        async with Watch() as watch:
+            async for event in watch.stream(list_objects, resource_version='1'):
+                events.append(event)
+                watch.stop()
+
+        self.assertEqual(events, [dict(added, raw_object=added['object'])])
+        first_resp.close.assert_called_once_with()
+        self.assertEqual(list_objects.call_args_list, [
+            call(_preload_content=False, watch=True, resource_version='1'),
+            call(_preload_content=False, watch=True, resource_version='1'),
+        ])
