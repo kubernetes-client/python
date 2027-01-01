@@ -458,6 +458,9 @@ class ApiClient:
         :return: RESTResponse
         """
 
+        if _request_timeout is None:
+            _request_timeout = self.configuration.request_timeout
+
         try:
             # perform request and return response
             response_data = self.rest_client.request(

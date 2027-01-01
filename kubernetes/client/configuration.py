@@ -238,6 +238,7 @@ conf = client.Configuration(
         date_format: str="%Y-%m-%d",
         *,
         debug: Optional[bool] = None,
+        request_timeout: Optional[Union[int, float, tuple]] = None,
     ) -> None:
         """Constructor
         """
@@ -364,6 +365,9 @@ conf = client.Configuration(
         """
         self.retries = retries
         """Retry configuration
+        """
+        self.request_timeout = request_timeout
+        """Default request timeout for all API calls (number or (connect, read) tuple)
         """
         self.client_go_retries = False
         """Enable Kubernetes client-go-compatible retry semantics.
