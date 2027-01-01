@@ -164,6 +164,8 @@ class Configuration:
     :param ssl_ca_cert: str - the path to a file of concatenated CA certificates
       in PEM format.
     :param retries: int | urllib3.util.retry.Retry - Retry configuration.
+    :param request_timeout: Default client-side HTTP request timeout, as for
+      `_request_timeout`: seconds or a (connect, read) pair.
     :param ca_cert_data: verify the peer using concatenated CA certificate data
       in PEM (str) or DER (bytes) format.
     :param cert_file: the path to a client certificate file, for mTLS.
@@ -238,6 +240,7 @@ conf = client.Configuration(
         date_format: str="%Y-%m-%d",
         *,
         debug: Optional[bool] = None,
+        request_timeout: float | tuple[float, float] | None = None,
     ) -> None:
         """Constructor
         """
@@ -364,6 +367,14 @@ conf = client.Configuration(
         """
         self.retries = retries
         """Retry configuration
+        """
+        self.request_timeout = request_timeout
+        """Default HTTP timeout, in the same forms as ``_request_timeout``.
+
+           A number becomes ``urllib3.Timeout(total=...)`` and a
+           (connect, read) pair ``urllib3.Timeout(connect=..., read=...)``.
+           None keeps the transport's default (no timeout). A per-call
+           ``_request_timeout`` that is not None takes precedence.
         """
         self.client_go_retries = False
         """Enable Kubernetes client-go-compatible retry semantics.

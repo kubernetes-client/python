@@ -167,6 +167,8 @@ class Configuration:
     :param ssl_ca_cert: str - the path to a file of concatenated CA certificates
       in PEM format.
     :param retries: int | aiohttp_retry.RetryOptionsBase - Retry configuration.
+    :param request_timeout: Default client-side HTTP request timeout, as for
+      `_request_timeout`: seconds or a (connect, read) pair.
     :param trace_configs: list of aiohttp.TraceConfig instances forwarded to
       aiohttp.ClientSession for tracing/instrumentation (e.g. OpenTelemetry).
     :param tcp_connector_limit_per_host: Per-host concurrency cap forwarded to
@@ -249,6 +251,7 @@ conf = client.Configuration(
         date_format: str="%Y-%m-%d",
         *,
         debug: Optional[bool] = None,
+        request_timeout: float | tuple[float, float] | None = None,
     ) -> None:
         """Constructor
         """
@@ -358,6 +361,14 @@ conf = client.Configuration(
         """
         self.retries = retries
         """Retry configuration
+        """
+        self.request_timeout = request_timeout
+        """Default HTTP timeout, in the same forms as ``_request_timeout``.
+
+           A number is an aiohttp total timeout and a (connect, read) pair
+           sets aiohttp's ``connect`` and ``sock_read`` timeouts. None keeps
+           the transport's default (a 5-minute total timeout). A per-call
+           ``_request_timeout`` that is not None takes precedence.
         """
         self.client_go_retries = False
         """Enable Kubernetes client-go-compatible retry semantics.
