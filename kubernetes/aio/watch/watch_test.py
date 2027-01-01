@@ -135,6 +135,33 @@ class WatchTest(IsolatedAsyncioTestCase):
 
         self.assertListEqual(logs, ['caf\ufffd\n', 'café\n'])
 
+    async def test_watch_for_follow_does_not_retry_on_client_timeout(self):
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock()
+        fake_resp.release = Mock()
+        # The first line arrives, then the client-side read timeout expires.
+        # Reconnecting would re-read the log from the beginning and repeat the
+        # lines the caller already received.
+        fake_resp.content.readline.side_effect = [
+            'log_line_1\n'.encode('utf8'),
+            asyncio.TimeoutError(),
+            AssertionError('Should not have been called')]
+
+        fake_api = Mock()
+        fake_api.read_namespaced_pod_log = create_autospec(
+            _watch_operation, return_value=fake_resp)
+        fake_api.read_namespaced_pod_log.__doc__ = ':param follow:\n:type follow: bool\n:rtype: str'
+
+        logs = []
+        with self.assertRaises(asyncio.TimeoutError):
+            async with Watch() as watch:
+                async for e in watch.stream(fake_api.read_namespaced_pod_log):
+                    logs.append(e)
+
+        self.assertListEqual(logs, ['log_line_1\n'])
+        fake_api.read_namespaced_pod_log.assert_called_once_with(
+            _preload_content=False, follow=True)
+
     async def test_watch_replaces_invalid_utf8_in_event(self):
         fake_resp = Mock()
         fake_resp.content.readline = AsyncMock()

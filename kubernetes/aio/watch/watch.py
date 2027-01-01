@@ -239,7 +239,13 @@ class Watch(object):
             except asyncio.TimeoutError:
                 # This exception can be raised by aiohttp (client timeout)
                 # but we don't retry if server side timeout is applied.
-                if watch_forever:
+                # A client-side read timeout is not the end of the stream, so
+                # an event watch reconnects and resumes from the last resource
+                # version. A log stream has no resume token: reconnecting
+                # re-reads the log from the beginning and repeats lines the
+                # caller already received, so surface the timeout instead, the
+                # same way the sync Watch does.
+                if watch_forever and self.return_type not in ('str', str):
                     self._reconnect()
                     continue
                 else:
