@@ -19,8 +19,10 @@ import pydoc
 from collections.abc import Awaitable, Callable
 from functools import partial
 from types import TracebackType
-from typing import Any, Generic, Literal, ParamSpec, Protocol, TypeVar, overload
+from typing import Any, Generic, Literal, ParamSpec, Protocol, TypeVar, cast, overload
 from typing_extensions import NotRequired, Self, TypedDict
+
+import aiohttp
 
 from kubernetes.aio import client
 from kubernetes.aio.client import models
@@ -101,6 +103,7 @@ class Watch(object):
         self._api_client = client.ApiClient()
         self.resource_version: str | int | None = None
         self.resp: Any = None
+        self._read_buffer = bytearray()
 
     def stop(self) -> None:
         self._stop = True
@@ -205,11 +208,34 @@ class Watch(object):
             raise
 
     def _reconnect(self) -> None:
+        self._read_buffer.clear()
         if self.resp is not None:
             self.resp.close()
             self.resp = None
         if self.resource_version:
             self.func.keywords['resource_version'] = self.resource_version
+
+    async def _readline(self) -> bytes:
+        # aiohttp.StreamReader.readline() raises LineTooLong once a single line
+        # exceeds twice the session read_bufsize (4 MiB by default). Read raw
+        # chunks instead so long log lines and watch events do not abort the
+        # stream. Fall back to readline() for non-aiohttp streams used in tests.
+        content = self.resp.content
+        if not isinstance(content, aiohttp.StreamReader):
+            return cast(bytes, await content.readline())
+
+        while True:
+            newline = self._read_buffer.find(b'\n')
+            if newline != -1:
+                line = bytes(self._read_buffer[:newline + 1])
+                del self._read_buffer[:newline + 1]
+                return line
+            chunk = await content.readany()
+            if not chunk:
+                line = bytes(self._read_buffer)
+                self._read_buffer.clear()
+                return line
+            self._read_buffer.extend(chunk)
 
     async def next(self) -> Any:
 
@@ -235,7 +261,7 @@ class Watch(object):
 
             # Fetch the next K8s response.
             try:
-                line = await self.resp.content.readline()
+                raw_line = await self._readline()
             except asyncio.TimeoutError:
                 # This exception can be raised by aiohttp (client timeout)
                 # but we don't retry if server side timeout is applied.
@@ -254,7 +280,7 @@ class Watch(object):
             # Replace invalid UTF-8, such as a log line from a program that
             # writes another encoding, instead of failing the whole stream;
             # the sync Watch decodes the same way.
-            line = line.decode('utf8', errors='replace')
+            line = raw_line.decode('utf8', errors='replace')
 
             # Special case for faster log streaming
             if self.return_type in ('str', str):
@@ -346,6 +372,7 @@ class Watch(object):
                     watch.stop()
         """
         self._stop = False
+        self._read_buffer.clear()
         self.return_type = self.get_return_type(func)
         kwargs[self.get_watch_argument_name(func)] = True
         if inspect.ismethod(func):
@@ -378,6 +405,7 @@ class Watch(object):
         await self.close()
 
     async def close(self) -> None:
+        self._read_buffer.clear()
         await self._api_client.close()  # type: ignore[no-untyped-call]
         if self.resp is not None:
             self.resp.release()
