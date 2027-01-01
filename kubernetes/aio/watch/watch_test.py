@@ -162,6 +162,70 @@ class WatchTest(IsolatedAsyncioTestCase):
         fake_api.read_namespaced_pod_log.assert_called_once_with(
             _preload_content=False, follow=True)
 
+    async def test_watch_for_follow_keeps_unterminated_last_line(self):
+        for doc in (':param follow:\n:rtype: str', ':param follow:'):
+            with self.subTest(doc=doc):
+                fake_resp = Mock()
+                fake_resp.content.readline = AsyncMock(
+                    side_effect=[b'first line\n', b'last line', b''])
+                read_log = create_autospec(_watch_operation, return_value=fake_resp)
+                read_log.__doc__ = doc
+
+                async with Watch() as watch:
+                    logs = [line async for line in watch.stream(
+                        read_log, timeout_seconds=10)]
+
+                self.assertEqual(logs, ['first line\n', 'last line'])
+                read_log.assert_called_once_with(
+                    _preload_content=False, follow=True, timeout_seconds=10)
+
+    async def test_watch_discards_truncated_event_and_resumes_from_bookmark(self):
+        bookmark = {"type": "BOOKMARK", "object": {"metadata": {"resourceVersion": "7"}}}
+        added = {"type": "ADDED", "object": {"metadata": {"resourceVersion": "8"}}}
+        first_resp = Mock()
+        first_resp.content.readline = AsyncMock(side_effect=[
+            json.dumps(bookmark).encode('utf8') + b'\n',
+            b'{"type":"ADDED","object":', b''])
+        second_resp = Mock()
+        second_resp.content.readline = AsyncMock(
+            side_effect=[json.dumps(added).encode('utf8') + b'\n'])
+        list_objects = create_autospec(
+            _watch_operation, side_effect=[first_resp, second_resp])
+
+        events = []
+        async with Watch() as watch:
+            async for event in watch.stream(list_objects, resource_version='2'):
+                events.append(event)
+                if isinstance(event, dict) and event['type'] == 'ADDED':
+                    watch.stop()
+
+        self.assertEqual(events, [
+            dict(bookmark, raw_object=bookmark['object']),
+            dict(added, raw_object=added['object']),
+        ])
+        self.assertEqual(first_resp.content.readline.await_count, 3)
+        self.assertEqual(list_objects.call_args_list, [
+            call(_preload_content=False, watch=True, resource_version='2'),
+            call(_preload_content=False, watch=True, resource_version='7'),
+        ])
+
+    async def test_watch_discards_truncated_event_without_retry_when_bounded(self):
+        added = {"type": "ADDED", "object": {"metadata": {"resourceVersion": "7"}}}
+        fake_resp = Mock()
+        fake_resp.content.readline = AsyncMock(side_effect=[
+            json.dumps(added).encode('utf8') + b'\n',
+            b'{"type":"ADDED","object":', b''])
+        list_objects = create_autospec(_watch_operation, return_value=fake_resp)
+
+        async with Watch() as watch:
+            events = [event async for event in watch.stream(
+                list_objects, timeout_seconds=10)]
+
+        self.assertEqual(events, [dict(added, raw_object=added['object'])])
+        self.assertEqual(fake_resp.content.readline.await_count, 3)
+        list_objects.assert_called_once_with(
+            _preload_content=False, watch=True, timeout_seconds=10)
+
     async def test_watch_replaces_invalid_utf8_in_event(self):
         fake_resp = Mock()
         fake_resp.content.readline = AsyncMock()

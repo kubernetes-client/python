@@ -285,6 +285,12 @@ class Watch(object):
                     self._reconnect()
                     continue
                 raise
+            # The connection ended in the middle of an event. Drop the rest, as
+            # the sync Watch does, and let the next read see the end of the
+            # stream. The last line of a log may have no newline.
+            if (isinstance(event, str) and not line.endswith('\n')
+                    and not self.func.keywords.get('follow')):
+                continue
             retry_410 = watch_forever
             return event
 
