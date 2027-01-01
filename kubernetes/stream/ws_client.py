@@ -144,7 +144,7 @@ class WSClient:
         if timeout is None:
             timeout = float("inf")
         start = time.time()
-        while self.is_open() and time.time() - start < timeout:
+        while time.time() - start < timeout:
             # Always try to drain the channel first
             if channel in self._channels:
                 data = self._channels[channel]
@@ -158,7 +158,8 @@ class WSClient:
                         del self._channels[channel]
                     return ret
 
-            if channel in self._closed_channels:
+            # A closed connection ends every channel.
+            if channel in self._closed_channels or not self.is_open():
                 if channel in self._channels:
                     ret = self._channels[channel]
                     del self._channels[channel]

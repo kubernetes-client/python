@@ -672,6 +672,29 @@ class WSClientProtocolTest(unittest.TestCase):
             line2 = client.readline_channel(1)
             self.assertEqual(line2, b"")
 
+    def test_readline_channel_returns_lines_received_with_the_close(self):
+        """Verify lines that arrive together with the connection close are
+        returned once each, and so is a last line without a newline."""
+        for binary, lines in (
+                (False, ["a", "b", "end", ""]),
+                (True, [b"a", b"b", b"end", b""])):
+            with self.subTest(binary=binary):
+                server_sock, client_sock = socket.socketpair()
+                with server_sock, client_sock:
+                    ws = websocket.WebSocket()
+                    ws.sock = client_sock
+                    ws.connected = True
+                    with patch.object(ws_client_module, 'create_websocket', return_value=ws):
+                        client = WSClient(self.config_mock, "wss://test", headers=None, capture_all=True, binary=binary)
+                    output = websocket.ABNF(
+                        1, 0, 0, 0, websocket.ABNF.OPCODE_BINARY, 0, bytes([STDOUT_CHANNEL]) + b"a\nb\nend")
+                    close = websocket.ABNF(
+                        1, 0, 0, 0, websocket.ABNF.OPCODE_CLOSE, 0, b"\x03\xe8")
+                    server_sock.sendall(output.format() + close.format())
+
+                    self.assertEqual([client.readline_stdout(timeout=5) for _ in lines], lines)
+                    self.assertFalse(client.is_open())
+
     def test_read_channel_closed_with_leftover_data(self):
         """Verify read_channel drains leftover data and then short-circuits on closed channel"""
         with patch.object(ws_client_module, 'create_websocket') as mock_create:
