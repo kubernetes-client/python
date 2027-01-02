@@ -49,5 +49,62 @@ class ConfigMapLockTest(unittest.TestCase):
         self.assertEqual(0, lock.get_lock_object(annotation).leader_transitions)
 
 
+    def _lock_with(self, annotations):
+        lock = make_lock()
+        configmap = client.V1ConfigMap(
+            metadata=client.V1ObjectMeta(name='lock', annotations=annotations))
+        lock.api_instance.read_namespaced_config_map = mock.Mock(
+            return_value=configmap)
+        return lock, configmap
+
+    def test_get_keeps_the_other_annotations(self):
+        # update() writes this object back with replace, so replacing the
+        # annotation dict here would delete every other annotation.
+        lock, configmap = self._lock_with({'owner': 'team-a'})
+
+        found, record = lock.get('lock', 'default')
+
+        self.assertTrue(found)
+        self.assertIsNone(record)
+        self.assertEqual(
+            {'owner': 'team-a', lock.leader_electionrecord_annotationkey: ''},
+            configmap.metadata.annotations)
+
+    def test_update_writes_the_other_annotations_back(self):
+        lock, configmap = self._lock_with({'owner': 'team-a'})
+        lock.api_instance.replace_namespaced_config_map = mock.Mock()
+        lock.get('lock', 'default')
+
+        updated = lock.update(
+            'lock', 'default',
+            LeaderElectionRecord('candidate', '17', '2026-08-29 01:02:03',
+                                 '2026-08-29 01:02:03', 1))
+
+        self.assertTrue(updated)
+        body = lock.api_instance.replace_namespaced_config_map.call_args.kwargs['body']
+        self.assertEqual('team-a', body.metadata.annotations['owner'])
+        self.assertIn(lock.leader_electionrecord_annotationkey,
+                      body.metadata.annotations)
+
+    def test_get_keeps_the_other_annotations_when_the_record_is_corrupt(self):
+        lock, configmap = self._lock_with(
+            {'owner': 'team-a', 'control-plane.alpha.kubernetes.io/leader': 'not json'})
+
+        found, record = lock.get('lock', 'default')
+
+        self.assertTrue(found)
+        self.assertIsNone(record)
+        self.assertEqual('team-a', configmap.metadata.annotations['owner'])
+
+    def test_get_without_any_annotation_still_sets_the_key(self):
+        lock, configmap = self._lock_with(None)
+
+        found, record = lock.get('lock', 'default')
+
+        self.assertTrue(found)
+        self.assertIsNone(record)
+        self.assertEqual({lock.leader_electionrecord_annotationkey: ''},
+                         configmap.metadata.annotations)
+
 if __name__ == '__main__':
     unittest.main()
