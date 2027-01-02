@@ -144,6 +144,27 @@ class CreateFromDictApplyTest(unittest.TestCase):
                     'team-b')
 
 
+class CreateFromDictNamespaceTest(unittest.TestCase):
+
+    def create(self, data, **kwargs):
+        with mock.patch('kubernetes.client.CoreV1Api') as core_v1_api:
+            create_from_dict(mock.Mock(), data, **kwargs)
+        return core_v1_api.return_value.create_namespaced_config_map
+
+    def test_create_manifest_namespace_overrides_argument(self):
+        create = self.create(
+            config_map(namespace='team-a'), namespace='team-b')
+        self.assertEqual(create.call_args.kwargs['namespace'], 'team-a')
+
+    def test_create_falls_back_to_namespace_argument(self):
+        for metadata in ({}, {'namespace': None}, {'namespace': ''}):
+            with self.subTest(metadata=metadata):
+                create = self.create(
+                    config_map(**metadata), namespace='team-b')
+                self.assertEqual(
+                    create.call_args.kwargs['namespace'], 'team-b')
+
+
 class CreateFromYamlArgumentsTest(unittest.TestCase):
 
     def test_empty_yaml_objects_is_not_treated_as_missing(self):
