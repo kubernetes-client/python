@@ -204,8 +204,9 @@ async def create_from_yaml_single_item(
     kind = re.sub('([a-z0-9])([A-Z])', r'\1_\2', kind).lower()
     # Decide which namespace we are going to put the object in,
     # if any
-    if "namespace" in yml_object["metadata"]:
-        namespace = yml_object["metadata"]["namespace"]
+    manifest_ns = (yml_object.get("metadata") or {}).get("namespace")
+    if manifest_ns:
+        namespace = manifest_ns
     # Expect the user to create namespaced objects more often
     if hasattr(k8s_api, "create_namespaced_{0}".format(kind)):
         resp = await getattr(k8s_api, "create_namespaced_{0}".format(kind))(

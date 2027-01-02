@@ -287,12 +287,13 @@ def create_from_yaml_single_item(
     **kwargs: Any,
 ) -> Any:
     kind = yml_object["kind"]
+    # Decide which namespace we are going to put the object in,
+    # if any
+    manifest_ns = (yml_object.get("metadata") or {}).get("namespace")
+    if manifest_ns:
+        kwargs["namespace"] = manifest_ns
     if apply is True:
         from kubernetes.dynamic.client import DynamicClient
-
-        manifest_ns = (yml_object.get("metadata") or {}).get("namespace")
-        if manifest_ns:
-            kwargs["namespace"] = manifest_ns
 
         apply_client = DynamicClient(k8s_client).resources.get(
             api_version=yml_object["apiVersion"], kind=kind
@@ -325,11 +326,6 @@ def create_from_yaml_single_item(
     kind = LOWER_OR_NUM_FOLLOWED_BY_UPPER_RE.sub(r"\1_\2", kind).lower()
     # Expect the user to create namespaced objects more often
     if hasattr(k8s_api, "create_namespaced_{0}".format(kind)):
-        # Decide which namespace we are going to put the object in,
-        # if any
-        if "namespace" in yml_object["metadata"]:
-            namespace = yml_object["metadata"]["namespace"]
-            kwargs["namespace"] = namespace
         resp = getattr(k8s_api, "create_namespaced_{0}".format(kind))(
             body=yml_object, **kwargs
         )

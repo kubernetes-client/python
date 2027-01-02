@@ -113,6 +113,24 @@ class CreateFromYamlTest(IsolatedAsyncioTestCase):
             {'separator': '=', 'quoted': '='},
             create.await_args.args[1]['data'])
 
+    async def test_empty_namespace_falls_back_to_argument(self):
+        for namespace in (None, ''):
+            with self.subTest(namespace=namespace):
+                api_client = ApiClient()
+                api_client.call_api = AsyncMock()
+                api_client.call_api.return_value.read = AsyncMock()
+                api_client.response_deserialize = Mock()
+
+                await create_from_dict(api_client, {
+                    'apiVersion': 'v1',
+                    'kind': 'ConfigMap',
+                    'metadata': {'name': 'x', 'namespace': namespace},
+                }, namespace='team-b')
+
+                self.assertTrue(
+                    api_client.call_api.await_args.args[1].endswith(
+                        '/api/v1/namespaces/team-b/configmaps'))
+
     async def test_create_from_dict(self):
         api_client = ApiClient()
         api_client.call_api = AsyncMock()
