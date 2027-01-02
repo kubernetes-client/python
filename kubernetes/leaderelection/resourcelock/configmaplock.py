@@ -63,16 +63,15 @@ class ConfigMapLock:
             if api_response.metadata is None:
                 api_response.metadata = client.V1ObjectMeta()
 
-            # If an annotation does not exist - add the leader_electionrecord_annotationkey
-            annotations = api_response.metadata.annotations
-            if not annotations:
-                api_response.metadata.annotations = {self.leader_electionrecord_annotationkey: ''}
-                self.configmap_reference = api_response
-                return True, None
+            # Keep the annotations the ConfigMap already carries: update()
+            # writes this object back with replace, so replacing the dict with
+            # only the leader election key would delete every other annotation.
+            annotations = dict(api_response.metadata.annotations or {})
 
-            # If an annotation exists but, the leader_electionrecord_annotationkey does not then add it as a key
+            # If the leader_electionrecord_annotationkey does not exist then add it
             if not annotations.get(self.leader_electionrecord_annotationkey):
-                api_response.metadata.annotations = {self.leader_electionrecord_annotationkey: ''}
+                annotations[self.leader_electionrecord_annotationkey] = ''
+                api_response.metadata.annotations = annotations
                 self.configmap_reference = api_response
                 return True, None
 
@@ -85,7 +84,8 @@ class ConfigMapLock:
                 logger.warning(
                     "Leader election annotation on ConfigMap {}/{} is not valid "
                     "JSON; treating the lock as unheld".format(name, namespace))
-                api_response.metadata.annotations = {self.leader_electionrecord_annotationkey: ''}
+                annotations[self.leader_electionrecord_annotationkey] = ''
+                api_response.metadata.annotations = annotations
                 self.configmap_reference = api_response
                 return True, None
 
