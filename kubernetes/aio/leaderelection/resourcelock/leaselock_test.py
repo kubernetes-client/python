@@ -87,6 +87,15 @@ class LeaseLockTest(IsolatedAsyncioTestCase):
         self.assertEqual(expected, spec.acquire_time)
         self.assertEqual(expected, spec.renew_time)
 
+    def test_fractional_lease_duration_is_stored_as_whole_seconds(self):
+        lock, _ = make_lock()
+        now = str(datetime(2026, 8, 29, 1, 2, 3))
+        for raw, expected in (("17", 17), ("4.0", 4), ("2.5", 3)):
+            with self.subTest(raw=raw):
+                record = LeaderElectionRecord("candidate", raw, now, now)
+                spec = lock.update_lease(record)
+                self.assertEqual(expected, spec.lease_duration_seconds)
+
 
 @skipUnless(hasattr(time, "tzset"), "requires tzset")
 class LeaseLockTimeZoneTest(IsolatedAsyncioTestCase):
@@ -153,12 +162,3 @@ class LeaseLockTimeZoneTest(IsolatedAsyncioTestCase):
         self.assertEqual(acquired.isoformat(), spec["acquireTime"])
         renewed = acquired + timedelta(seconds=2)
         self.assertEqual(renewed.isoformat(), spec["renewTime"])
-
-    async def test_fractional_lease_duration_is_stored_as_whole_seconds(self):
-        lock, _ = make_lock()
-        now = str(datetime(2026, 8, 29, 1, 2, 3))
-        for raw, expected in (("17", 17), ("4.0", 4), ("2.5", 3)):
-            with self.subTest(raw=raw):
-                record = LeaderElectionRecord("candidate", raw, now, now)
-                spec = lock.update_lease(record)
-                self.assertEqual(expected, spec.lease_duration_seconds)
